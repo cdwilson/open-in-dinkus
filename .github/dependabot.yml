@@ -17,6 +17,11 @@ updates:
       - dependency-name: '@types/vscode'
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # typescript-eslint does not accept TypeScript 7 yet, so `npm ci` fails
+      # on any pull request that includes it. Remove this entry when
+      # `npm view typescript-eslint peerDependencies` allows version 7.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
