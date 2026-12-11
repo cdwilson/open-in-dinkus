@@ -141,14 +141,14 @@
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.74.0"
   },
   "overrides": {
     "diff": "^8.0.4",
     "glob": "^14.0.6",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "serialize-javascript": "^7.1.4"
   },
   "allowScripts": {

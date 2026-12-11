@@ -239,6 +239,7 @@ VS Code forks such as Cursor, Windsurf and VSCodium cannot use Microsoft's Marke
 ## Maintenance
 
 - **Dependency updates.** Dependabot opens a weekly pull request for the build tools and GitHub Actions. If CI passes, merge it. None of these tools ship inside the extension; it has no runtime dependencies, and a test fails if one is added.
+- **TypeScript 7.** TypeScript stays on version 6 for now. `typescript-eslint`, which the linter is built on, does not accept version 7 yet, and `npm ci` refuses to install the two together. `.github/dependabot.yml` tells Dependabot to skip TypeScript's major versions for that reason. When `npm view typescript-eslint peerDependencies` shows a `typescript` range that includes 7, remove that entry and Dependabot will propose the update.
 - **Minimum VS Code version.** `engines.vscode` in `package.json` is the oldest VS Code the extension supports. The `@types/vscode` version must be the same and never higher, so that code cannot use features missing from that version. Raise both together.
 - **Install scripts.** `allowScripts` in `package.json` stops two build tools from running scripts during `npm install`. Both work without them. If a future tool needs its install script, npm prints a notice; review it with `npm install-scripts ls` before approving.
 - **`overrides` in `package.json`.** These force patched versions of four packages used internally by the test and lint tools. When `npm audit` reports nothing without an entry, the entry can be removed.
