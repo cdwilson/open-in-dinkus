@@ -1,5 +1,12 @@
 import * as vscode from 'vscode';
-import { launchDinkus, type DinkusTarget, type LaunchFailure } from './dinkus';
+import {
+	canPassLine,
+	launchDinkus,
+	OPEN_METHODS,
+	type DinkusTarget,
+	type LaunchFailure,
+	type OpenMethod,
+} from './dinkus';
 import { cursorLine, findSelectedFolders, partitionTargets, resolveTargets } from './targets';
 
 const COMMAND_ID = 'openInDinkus.open';
@@ -76,16 +83,20 @@ async function openInDinkus(log: vscode.LogOutputChannel, clicked: unknown, sele
 		await saveUnsavedChanges(local, log);
 	}
 
-	const atCursorLine = settings.get<boolean>('openAtCursorLine', true);
-	const readMode = settings.get<boolean>('openInReadMode', false);
+	const method = openMethod(settings);
+	// Paths alone cannot carry a line or a mode, so those two settings need one of the other methods.
+	const readMode = method !== 'paths' && settings.get<boolean>('openInReadMode', false);
+	const atCursorLine = settings.get<boolean>('openAtCursorLine', true) && canPassLine(method, local.length);
 	// The active editor first, in case a file is showing in more than one.
 	const editors = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors];
 	const toOpen: DinkusTarget[] = local.map((uri) => ({
 		path: uri.fsPath,
 		line: atCursorLine ? cursorLine(uri, editors) : undefined,
 	}));
-	log.info(`Opening in Dinkus${readMode ? ', in Read mode' : ''}: ${toOpen.map(describeTarget).join(', ')}`);
-	const result = await launchDinkus(toOpen, { readMode });
+	log.info(
+		`Opening in Dinkus (${METHOD_NAMES[method]}${readMode ? ', Read mode' : ''}): ${toOpen.map(describeTarget).join(', ')}`,
+	);
+	const result = await launchDinkus(toOpen, { method, readMode });
 	if (result.ok) {
 		return true;
 	}
@@ -118,6 +129,19 @@ async function reportFailure(result: LaunchFailure, log: vscode.LogOutputChannel
 	if (choice === showLog) {
 		log.show();
 	}
+}
+
+/** The names the log gives the methods, after the options of the `openMethod` setting. */
+const METHOD_NAMES: Record<OpenMethod, string> = {
+	paths: 'open with paths',
+	cli: 'open with CLI',
+	url: 'open with URL',
+};
+
+/** The method chosen in the settings. Anything else that got into the settings file means the default. */
+function openMethod(settings: vscode.WorkspaceConfiguration): OpenMethod {
+	const chosen = settings.get<string>('openMethod');
+	return OPEN_METHODS.find((method) => method === chosen) ?? 'paths';
 }
 
 function describeTarget(target: DinkusTarget): string {

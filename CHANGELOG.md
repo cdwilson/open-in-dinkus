@@ -4,17 +4,22 @@ All notable changes to the Open in Dinkus extension are listed here.
 
 ## 0.3.0
 
-- Files and folders are now opened through Dinkus's `dinkus:` links, in one
-  request. **Dinkus 1.15 or later is needed.**
-- **Dinkus now asks for permission** the first time a file or folder is
-  opened, in a panel that says "Dinkus needs your permission to open …".
-  Choose **Open**. It remembers a file from then on. When several new files
-  are opened at once, it asks about the first one only and the others do not
-  open. See "Dinkus asks for permission" in the README.
-- A file that is showing in an editor opens at the line the cursor is on
-  (`openInDinkus.openAtCursorLine`, on by default).
-- New setting `openInDinkus.openInReadMode` opens files in Dinkus's Read mode.
-  It is off by default.
+- New setting `openInDinkus.openMethod` chooses how files and folders are
+  handed to Dinkus:
+  - **Open with paths** (`paths`) is the default and is what the extension
+    did until now.
+  - **Open with CLI** (`cli`, experimental) runs the `dinkus` command-line
+    tool that comes inside Dinkus 1.15 and later.
+  - **Open with URL** (`url`, experimental) sends Dinkus a `dinkus:` link for
+    each file and folder. Needs Dinkus 1.15 or later.
+- With the two experimental methods, a file that is showing in an editor opens
+  at the line the cursor is on (`openInDinkus.openAtCursorLine`, on by
+  default), and the new setting `openInDinkus.openInReadMode` opens files in
+  Dinkus's Read mode.
+- Each experimental method depends on how Dinkus behaves. With the CLI, the
+  line is lost when Dinkus has to be started first. With URLs, Dinkus asks
+  for permission for a file or folder it has never opened. "Ways of opening"
+  in the README lists what to expect from each.
 
 ## 0.2.0
 

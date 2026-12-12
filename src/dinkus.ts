@@ -11,9 +11,29 @@ export const DINKUS_BUNDLE_ID = 'io.textualize.dinkus';
  */
 const OPEN_BINARY = '/usr/bin/open';
 
+/**
+ * The `dinkus` command-line tool, a shell script that comes inside Dinkus 1.15
+ * and later. The Mac App Store installs Dinkus in the Applications folder.
+ * Dinkus > Install Command Line Tool… only links this file into /usr/local/bin,
+ * so it does not have to be installed to be run from here.
+ */
+export const DINKUS_CLI = '/Applications/Dinkus.app/Contents/Resources/bin/dinkus';
+
 const LAUNCH_TIMEOUT_MS = 15_000;
 
-/** Environment variables `open` is allowed to inherit from VS Code. */
+/**
+ * The ways of handing files and folders to Dinkus:
+ * - `paths`: `open` with the paths, like a double-click in the Finder.
+ * - `cli`: Dinkus's own command-line tool.
+ * - `url`: `open` with a `dinkus:` URL for each of them.
+ * What Dinkus does with each is in "How Dinkus is asked to open things" in
+ * DEVELOPMENT.md.
+ */
+export type OpenMethod = 'paths' | 'cli' | 'url';
+
+export const OPEN_METHODS: readonly OpenMethod[] = ['paths', 'cli', 'url'];
+
+/** Environment variables the programs are allowed to inherit from VS Code. */
 const ENV_ALLOWLIST = ['HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', '__CF_USER_TEXT_ENCODING'];
 
 /** A file or folder to open in Dinkus. */
@@ -25,7 +45,9 @@ export interface DinkusTarget {
 }
 
 export interface OpenOptions {
-	/** Ask Dinkus to switch to Read mode. */
+	/** How to hand the targets to Dinkus. `paths` when not given. */
+	method?: OpenMethod;
+	/** Ask Dinkus to switch to Read mode. Not possible with `paths`. */
 	readMode?: boolean;
 }
 
@@ -37,8 +59,76 @@ export interface LaunchFailure {
 
 export type LaunchResult = { ok: true } | LaunchFailure;
 
-/** Runs a program with an argument list and rejects with its error output on failure. */
+/**
+ * Runs a program with an argument list and rejects with its error output on
+ * failure. When the program could not be started, the error carries Node's
+ * `code` for the reason, such as `ENOENT` for a program that is not there.
+ */
 export type Runner = (file: string, args: readonly string[]) => Promise<void>;
+
+/**
+ * Whether a method can put the caret on a line when this many files and
+ * folders are opened at once. Paths cannot carry a line. The command-line
+ * tool takes one line, for the first file it is given, so it is used only
+ * when there is nothing else. Each URL carries its own.
+ */
+export function canPassLine(method: OpenMethod, targetCount: number): boolean {
+	return method === 'url' || (method === 'cli' && targetCount === 1);
+}
+
+function requireAbsolute(filePath: string): void {
+	if (!path.isAbsolute(filePath)) {
+		throw new Error(`Not an absolute file path: ${filePath}`);
+	}
+}
+
+function requireLineNumber(line: number): void {
+	if (!Number.isSafeInteger(line) || line < 1) {
+		throw new Error(`Not a line number: ${line}`);
+	}
+}
+
+function requireTargets(targets: readonly DinkusTarget[]): void {
+	if (targets.length === 0) {
+		throw new Error('No files to open.');
+	}
+}
+
+/**
+ * The `paths` method: the argument list for `open`, with Dinkus by its bundle
+ * identifier and then the paths. Every path must be absolute: `open` treats an
+ * argument that looks like a URL as a URL and one that starts with "-" as an
+ * option, and an absolute path can be neither.
+ */
+export function buildPathArgs(targets: readonly DinkusTarget[]): string[] {
+	requireTargets(targets);
+	for (const target of targets) {
+		requireAbsolute(target.path);
+	}
+	return ['-b', DINKUS_BUNDLE_ID, ...targets.map((target) => target.path)];
+}
+
+/**
+ * The `cli` method: the argument list for the `dinkus` tool. The paths come
+ * after `--`, so none of them can be read as an option. The line is passed
+ * only when a single file is opened: see `canPassLine`.
+ */
+export function buildCliArgs(targets: readonly DinkusTarget[], options: OpenOptions = {}): string[] {
+	requireTargets(targets);
+	for (const target of targets) {
+		requireAbsolute(target.path);
+	}
+	const args: string[] = [];
+	const line = targets.length === 1 ? targets[0].line : undefined;
+	if (line !== undefined) {
+		requireLineNumber(line);
+		args.push('--line', String(line));
+	}
+	if (options.readMode) {
+		args.push('--read');
+	}
+	return [...args, '--', ...targets.map((target) => target.path)];
+}
 
 /**
  * Builds the `dinkus:` URL that opens a file or folder: a file at a line and
@@ -50,9 +140,7 @@ export type Runner = (file: string, args: readonly string[]) => Promise<void>;
  * add a parameter of its own or be read by `open` as an option.
  */
 export function buildOpenUrl(target: DinkusTarget, options: OpenOptions = {}): string {
-	if (!path.isAbsolute(target.path)) {
-		throw new Error(`Not an absolute file path: ${target.path}`);
-	}
+	requireAbsolute(target.path);
 	// encodeURIComponent leaves five more characters as they are.
 	const encodedPath = encodeURIComponent(target.path).replace(
 		/[!'()*]/g,
@@ -60,9 +148,7 @@ export function buildOpenUrl(target: DinkusTarget, options: OpenOptions = {}): s
 	);
 	let url = `dinkus://open?path=${encodedPath}`;
 	if (target.line !== undefined) {
-		if (!Number.isSafeInteger(target.line) || target.line < 1) {
-			throw new Error(`Not a line number: ${target.line}`);
-		}
+		requireLineNumber(target.line);
 		url += `&line=${target.line}`;
 	}
 	if (options.readMode) {
@@ -72,18 +158,16 @@ export function buildOpenUrl(target: DinkusTarget, options: OpenOptions = {}): s
 }
 
 /**
- * Builds the argument list for `open`: Dinkus by its bundle identifier, then
- * one URL for each target. `-b` sends the URLs to Dinkus whichever app has
- * registered the `dinkus:` scheme.
+ * The `url` method: the argument list for `open`, with Dinkus by its bundle
+ * identifier and then one URL for each target. `-b` sends the URLs to Dinkus
+ * whichever app has registered the `dinkus:` scheme.
  */
-export function buildOpenArgs(targets: readonly DinkusTarget[], options: OpenOptions = {}): string[] {
-	if (targets.length === 0) {
-		throw new Error('No files to open.');
-	}
+export function buildUrlArgs(targets: readonly DinkusTarget[], options: OpenOptions = {}): string[] {
+	requireTargets(targets);
 	return ['-b', DINKUS_BUNDLE_ID, ...targets.map((target) => buildOpenUrl(target, options))];
 }
 
-/** Only the variables `open` needs, so nothing else in VS Code's environment reaches Dinkus. */
+/** Only the variables the programs need, so nothing else in VS Code's environment reaches Dinkus. */
 function minimalEnv(): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' };
 	for (const name of ENV_ALLOWLIST) {
@@ -108,7 +192,7 @@ const runWithExecFile: Runner = (file, args) =>
 			{ env: minimalEnv(), timeout: LAUNCH_TIMEOUT_MS, shell: false },
 			(error, _stdout, stderr) => {
 				if (error) {
-					reject(new Error(stderr.trim() || error.message));
+					reject(Object.assign(new Error(stderr.trim() || error.message), { code: error.code }));
 				} else {
 					resolve();
 				}
@@ -118,13 +202,13 @@ const runWithExecFile: Runner = (file, args) =>
 
 /**
  * The path with symbolic links resolved. Dinkus remembers which files it has
- * been allowed to read, and finds the ones it has open, by that path: a path
- * that goes through a link makes it ask for permission again.
+ * been allowed to read, and finds the ones it has open, by that path: a URL
+ * with a path that goes through a link makes it ask for permission again.
+ * This also makes sure the file is there, which matters for the command-line
+ * tool: it creates a file it is given that does not exist.
  */
 async function resolvePath(filePath: string): Promise<string> {
-	if (!path.isAbsolute(filePath)) {
-		throw new Error(`Not an absolute file path: ${filePath}`);
-	}
+	requireAbsolute(filePath);
 	try {
 		return await realpath(filePath);
 	} catch (error) {
@@ -136,26 +220,41 @@ async function resolvePath(filePath: string): Promise<string> {
 }
 
 /**
- * Asks Dinkus to open the given files and folders, all in one run of `open`.
- * Never throws.
+ * Asks Dinkus to open the given files and folders, all in one go, by the
+ * method in `options`. Never throws.
  *
- * Success means macOS has handed Dinkus the URLs. What Dinkus then does is out
- * of sight: for a file or folder it has not been allowed to read, it asks the
- * user in an open panel first. See "How Dinkus is asked to open things" in
- * DEVELOPMENT.md.
+ * Success means the request was handed over. What Dinkus then does is out of
+ * sight, and differs from method to method: see "How Dinkus is asked to open
+ * things" in DEVELOPMENT.md.
  */
 export async function launchDinkus(
 	targets: readonly DinkusTarget[],
 	options: OpenOptions = {},
 	run: Runner = runWithExecFile,
 ): Promise<LaunchResult> {
+	const method = options.method ?? 'paths';
 	try {
+		if (method === 'paths') {
+			await run(OPEN_BINARY, buildPathArgs(targets));
+			return { ok: true };
+		}
 		const resolved = await Promise.all(
 			targets.map(async (target) => ({ ...target, path: await resolvePath(target.path) })),
 		);
-		await run(OPEN_BINARY, buildOpenArgs(resolved, options));
+		if (method === 'cli') {
+			await run(DINKUS_CLI, buildCliArgs(resolved, options));
+		} else {
+			await run(OPEN_BINARY, buildUrlArgs(resolved, options));
+		}
 		return { ok: true };
 	} catch (error) {
+		if (method === 'cli' && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return {
+				ok: false,
+				reason: 'failed',
+				detail: `The dinkus command-line tool was not found at ${DINKUS_CLI}. It comes with Dinkus 1.15 and later, installed in the Applications folder.`,
+			};
+		}
 		const detail = error instanceof Error ? error.message : String(error);
 		// What `open -b` prints when no installed app has the bundle identifier.
 		const notInstalled = detail.includes('LSCopyApplicationURLsForBundleIdentifier');

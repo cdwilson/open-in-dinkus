@@ -115,17 +115,38 @@
           "order": 2,
           "markdownDescription": "Save unsaved changes before opening a file in Dinkus. Dinkus reads the file from disk, so with this off it shows the last saved version."
         },
+        "openInDinkus.openMethod": {
+          "type": "string",
+          "enum": [
+            "paths",
+            "cli",
+            "url"
+          ],
+          "enumItemLabels": [
+            "Open with paths",
+            "Open with CLI (experimental)",
+            "Open with URL (experimental)"
+          ],
+          "markdownEnumDescriptions": [
+            "Hands the files and folders to Dinkus through macOS, like a double-click in the Finder. Dinkus does not ask for permission. A file cannot be opened at a line or in Read mode this way.",
+            "Runs the `dinkus` command-line tool that comes inside Dinkus 1.15 and later. Dinkus does not ask for permission. When Dinkus has to be started first, the file opens, but not at the cursor line.",
+            "Sends Dinkus a `dinkus:` link for each file and folder. Needs Dinkus 1.15 or later. Dinkus asks for permission the first time it is given a file or folder this way, and when several are new it asks about the first only."
+          ],
+          "default": "paths",
+          "order": 3,
+          "markdownDescription": "How files and folders are handed to Dinkus. The two experimental methods can open a file at the cursor line and in Read mode. Each depends on how Dinkus behaves: the extension's README lists what to expect from each."
+        },
         "openInDinkus.openAtCursorLine": {
           "type": "boolean",
           "default": true,
-          "order": 3,
-          "markdownDescription": "Open a file in Dinkus at the line the cursor is on in VS Code. This applies to a file that is showing in an editor."
+          "order": 4,
+          "markdownDescription": "Open a file in Dinkus at the line the cursor is on in VS Code. This applies to a file that is showing in an editor. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**."
         },
         "openInDinkus.openInReadMode": {
           "type": "boolean",
           "default": false,
-          "order": 4,
-          "markdownDescription": "Switch Dinkus to Read mode when opening a file. Read mode also applies to the other documents in that Dinkus window, and turning this setting off does not switch Dinkus back to Edit mode: use the **Edit | Read** switch in its title bar."
+          "order": 5,
+          "markdownDescription": "Switch Dinkus to Read mode when opening a file. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**. Read mode also applies to the other documents in that Dinkus window, and turning this setting off does not switch Dinkus back to Edit mode: use the **Edit | Read** switch in its title bar."
         }
       }
     }

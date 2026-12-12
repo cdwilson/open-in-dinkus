@@ -16,10 +16,10 @@ A VS Code extension is a folder with a `package.json` (the *manifest*) and some 
 
 | File | Purpose |
 | --- | --- |
-| `package.json` | The manifest. Declares the **Open in Dinkus** command, the menus it appears in (`contributes.menus`), the four settings, and the Marketplace listing details. |
+| `package.json` | The manifest. Declares the **Open in Dinkus** command, the menus it appears in (`contributes.menus`), the five settings, and the Marketplace listing details. |
 | `src/extension.ts` | Entry point. Registers the command and handles the user-facing flow: messages, saving, error reporting. |
 | `src/targets.ts` | Works out which files and folders a command invocation refers to, which of them Dinkus can open, and which line the cursor is on in each. |
-| `src/dinkus.ts` | Asks Dinkus to open them by running `/usr/bin/open -b io.textualize.dinkus <URLs>` once, with one `dinkus:` URL for each file or folder. |
+| `src/dinkus.ts` | Asks Dinkus to open them by running one program once: `/usr/bin/open` with the paths, Dinkus's `dinkus` command-line tool, or `/usr/bin/open` with a `dinkus:` URL for each. The `openInDinkus.openMethod` setting chooses which. |
 | `src/test/` | Automated tests. |
 | `esbuild.js` | Build script. Bundles `src/` into one file, `dist/extension.js`, which is what VS Code loads and what gets published. |
 | `examples/` | Markdown files for trying the extension. Not published. |
@@ -30,39 +30,81 @@ The `when` conditions in `contributes.menus` control where the command is visibl
 
 ### How Dinkus is asked to open things
 
-Dinkus 1.15 added a URL scheme for other programs: `dinkus://open?path=<absolute path>&line=<number>&read=1`, where `line` and `read` are optional. The extension uses nothing else. One use of the command is one run of `open`:
+The `openInDinkus.openMethod` setting chooses between three ways of handing files and folders to Dinkus. Each is one program, run once for each use of the command by `launchDinkus` in `src/dinkus.ts`.
+
+| Method | What is run | Made by |
+| --- | --- | --- |
+| `paths`, the default | `/usr/bin/open -b io.textualize.dinkus <paths>` | `buildPathArgs` |
+| `cli` | `/Applications/Dinkus.app/Contents/Resources/bin/dinkus [--line <number>] [--read] -- <paths>` | `buildCliArgs` |
+| `url` | `/usr/bin/open -b io.textualize.dinkus <URLs>`, with one `dinkus:` URL for each path | `buildUrlArgs` and `buildOpenUrl` |
+
+**Why three.** None of them does everything.
+
+- **Paths** is what versions up to 0.2.0 did. Being handed a path by `open` is what lets a sandboxed app read a file, so Dinkus never has to ask. A path cannot carry a line or a mode.
+- **A URL** carries the line and the mode in the same request as the file. It does not give Dinkus access to the file, so Dinkus asks the user for it.
+- **The command-line tool** is Dinkus's own answer to both. It hands over the paths, waits half a second, and then sends a URL with the line and the mode. Dinkus does not ask. The URL can arrive before Dinkus is ready for it, and Dinkus sometimes takes it as a request to open the file again.
+
+**The extension does not work around Dinkus.** It makes one request and leaves the rest to Dinkus. It does not wait for Dinkus's windows, repeat a request, or switch method by itself. Where Dinkus does something unexpected with a request, the README says so under *Ways of opening*, and [What to report to Textualize](#what-to-report-to-textualize) lists it. Keep it that way: a fix in Dinkus removes a note, where a workaround here would have to be found and removed.
+
+What the three have in common, and where they differ:
+
+- **Which Dinkus.** `open -b` names Dinkus by its bundle identifier, so a URL goes to Dinkus whichever app has registered the `dinkus:` scheme. The command-line tool opens things in the app it sits in.
+- **The path.** With `paths` it is passed as VS Code gives it. With `cli` and `url`, symbolic links in it are resolved first (`resolvePath`). Dinkus remembers and finds files by the resolved path: a URL with a path that goes through a link made it ask for permission again for a file it already had. Resolving also finds a missing file before anything is run, which matters for the tool, because it creates a file that does not exist.
+- **The line** is the cursor's line, counted from 1, in a file that is showing in an editor. It is passed when `openInDinkus.openAtCursorLine` is on and `canPassLine` says the method can carry it. `url` always can, as `&line=` in that file's URL. `cli` can when a single file is opened, as `--line`, because the tool gives the line to the first file only. `paths` cannot.
+- **Read mode** is passed when `openInDinkus.openInReadMode` is on: as `&read=1` in every URL, or as `--read` to the tool. `paths` cannot carry it.
+- **Success means handed over.** `open` and the tool return as soon as macOS has passed the request on. The extension cannot see whether Dinkus opens the file, asks about it, or drops it, so the command reports success in all three cases.
+
+Everything below was tried against Dinkus 1.16.0 (27) on macOS 27.2.1, on 11 and 12 December 2026. A count such as "3 of 3" says how often something happened in that many tries. Run through it again when Dinkus changes.
+
+#### Open with paths
+
+- Dinkus did not ask for permission, also for files and folders it had never opened.
+- When it was not running, Dinkus started with the files as tabs of one window.
+- With a folder window open, a file that Dinkus had not opened before opened in a new window in front (1 run). In earlier runs a file opened as a tab in a window of documents behind the folder window.
+
+#### Open with CLI
+
+The tool is a shell script. Given `--line` or `--read`, it runs `open -a <the Dinkus it sits in> <paths>`, sleeps for half a second, and then runs `open` again with a URL of the kind described under [Open with URL](#open-with-url), once for each path that gets a line or the mode. The line goes to the first file only, and the mode to every path, folders too. Without either option it hands over the paths and nothing else, which is the same as **Open with paths**. A run took about 0.7 seconds with an option and 0.1 seconds without. The extension never passes `--wait`.
+
+| What was tried | What Dinkus did |
+| --- | --- |
+| Files in the home folder that it had never opened: one file, three files at once, and a folder | Opened them with no permission panel: the three files as tabs, the folder in a folder window. |
+| Not running, one file with a line | Started with the file at the top and not at the line, in 7 of 7 starts. The URL arrives before the file has opened. |
+| Not running, one file with a line and `--read` | Started in Read mode, with the file at the top (1 start). |
+| Running in Edit mode, one file with a line | Opened the file as a new tab, or switched to the tab it was in, and moved the caret to the line. |
+| A folder with `--read` | Opened two folder windows for it (1 run). |
+| One file with a line, while folder windows were open | Opened the file twice. A file that was not open yet appeared in two new windows, and a file that was open already appeared in one more window (1 run each). |
+| One file with a line and `--read`, into a window in Edit mode | Switched the window to Read mode and went to the line, 2 of 2. |
+| One file with a line and `--read`, into a window that was already in Read mode | Opened the file at the top, 3 of 3. See [Read mode](#read-mode). |
+
+The tool's path is fixed in `DINKUS_CLI`. When nothing is there, `launchDinkus` reports that the tool was not found and names the path. This is the one limit of the method that belongs to the extension and not to Dinkus: a Dinkus that is not in `/Applications` is not found.
+
+The tool reads two environment variables that are meant for its own development, `DINKUS_APP` and `DINKUS_STATE_DIR`. The first points it at another app. The extension starts it with a short fixed list of variables (`ENV_ALLOWLIST`), so neither can reach it from VS Code's environment.
+
+#### Open with URL
+
+Dinkus 1.15 added a URL scheme for other programs: `dinkus://open?path=<absolute path>&line=<number>&read=1`, where `line` and `read` are optional. One use of the command is one run of `open`, with a URL for each file or folder:
 
 ```sh
 /usr/bin/open -b io.textualize.dinkus 'dinkus://open?path=%2FUsers%2Fyou%2Fnotes.md&line=12&read=1'
 ```
 
-- **One URL for each file or folder**, all in the same run. `buildOpenUrl` in `src/dinkus.ts` makes them.
-- **`-b` names Dinkus** by its bundle identifier, so the URLs go to Dinkus whichever app has registered the `dinkus:` scheme.
-- **`path`** is the path with symbolic links resolved, percent-encoded. Dinkus remembers and finds files by that path: a path that goes through a link made it ask for permission again for a file it already had.
-- **`line`** puts the caret on that line, counted from 1. It is sent for a file that is showing in an editor, when `openInDinkus.openAtCursorLine` is on.
-- **`read=1`** switches Dinkus to Read mode. It is sent with every URL when `openInDinkus.openInReadMode` is on. On a folder's URL it did nothing.
-
-**Why a URL and not the path.** Handing Dinkus the path itself (`open -b io.textualize.dinkus notes.md`, which is what versions up to 0.2.0 did) cannot carry a line or a mode. Dinkus's own `dinkus` command-line tool sends the path and then, half a second later, a URL for the line. That second request was dropped when Dinkus was still starting, and it opened the file a second time while a folder window was open. One URL has neither problem. Its price is the permission panel described next: being handed a path by `open` is what lets a sandboxed app read a file, and a URL does not do that.
-
-Everything below was tried against Dinkus 1.16.0 (27) on macOS 27.2.1. Run through it again when Dinkus changes.
-
-**The permission panel.** For a file Dinkus has not been allowed to read, it shows an open panel that says "Dinkus needs your permission to open …", with the file selected, and opens the file when the user chooses **Open**. Files under `/private/tmp` are asked about like any other.
+**The permission panel.** For a file Dinkus has never opened, it shows an open panel that says "Dinkus needs your permission to open …", with the file selected, and opens the file when the user chooses **Open**. Files under `/private/tmp` are asked about like any other.
 
 | What was tried | What Dinkus did |
 | --- | --- |
 | A file it was allowed earlier, also in an earlier run of Dinkus | Opened it with no panel, in 21 of 21 starts of Dinkus. |
+| A file it had opened earlier by another method: one with paths, one with the command-line tool | Opened each with no panel. A third file, which it had never opened, was asked about. |
 | The same file after it was replaced by a new one of the same name | Opened it with no panel. |
 | **Cancel** in the panel | Opened nothing and showed nothing. |
-| Three files it had not been allowed, in one run of `open` | Asked about the first, opened it, and dropped the other two. |
-| Files it had been allowed and a folder it had not, in one run of `open`, in either order | Opened the files, asked about the folder, and opened it. |
-| A second file or folder it had not been allowed, in a second run of `open`, while the panel for the first was up | Dropped it in 3 runs. In a fourth run it showed a second panel, behind another window. A file it had been allowed opened at once, behind the panel. |
-| A folder it had not been allowed | Asked in the same way, then opened a folder window. |
+| Three files it had never opened, in one run of `open` | Asked about the first, opened it, and dropped the other two. |
+| Files it had opened before and a folder it had not, in one run of `open`, in either order | Opened the files, asked about the folder, and opened it. |
+| A second file or folder it had never opened, in a second run of `open`, while the panel for the first was up | Dropped it in 3 runs. In a fourth run it showed a second panel, behind another window. A file it had opened before opened at once, behind the panel. |
+| A folder it had never opened | Asked in the same way, then opened a folder window. |
 | A folder it was allowed in an earlier run | Opened it with no panel in 5 of 6 runs of Dinkus, and asked again in 1. |
 | A file inside a folder that is open in Dinkus | Opened it with no panel, also when the file had never been opened. |
-| A file inside a folder allowed in an earlier run, with the folder not open | Asked. |
+| A new file inside a folder allowed in an earlier run, with the folder not open | Asked. |
 | A path that does not exist | Showed an alert: "… could not be found." The extension checks first and reports it itself. |
-
-The extension cannot see any of this. `open` succeeds as soon as macOS has passed the URLs on, so the command reports success whether Dinkus opens the file, asks about it, or drops it.
 
 **Where the file opens, and the line.**
 
@@ -77,32 +119,59 @@ The extension cannot see any of this. `open` succeeds as soon as macOS has passe
 
 With more Dinkus windows open than in these rows, where a file landed varied from run to run.
 
-**Read mode.**
+#### Read mode
 
-- A line worked in Read mode when Dinkus had to be started, with `read=1`, and when the file opened as a new tab.
-- Nothing sent by URL switches back to Edit mode: not a URL without `read`, and not `read=0`. Only the **Edit | Read** switch in Dinkus does, or starting Dinkus again.
+This is the same for `cli` and `url`, because the tool sends the same URL.
+
+- Nothing that is sent switches a window back to Edit mode: not a URL without `read`, and not `read=0`. Only the **Edit | Read** switch in Dinkus does, or starting Dinkus again.
 - The mode belongs to the window, not to the one document: its other tabs showed in Read mode too. A second Dinkus window stayed in Edit mode.
-- In Read mode, a URL for a file that was open in a tab that was not in front switched to the tab and did not go to the line, in 3 of 3 tries. With the tab in front, the line worked, 3 of 3. In Edit mode the line worked in both cases.
+- `read=1` in a folder's URL did nothing. With the tool, `--read` with a folder opened the folder twice, as above.
+- **The line arrives one request late** for a file that is already open in a window that is in Read mode. With `lines.md` open in Read mode at line 9, a URL for line 115 left the view where it was. The next URL, for line 61, showed line 115, and the one after it, for line 9, showed line 61. In Edit mode the line was right each time.
+- The line was right in Read mode when the file was not open yet: when Dinkus was started by a URL with `read=1`, and when a URL opened the file as a new tab. It was also right when the request was the one that switched the window from Edit to Read mode, 2 of 2.
+- With the tool, a file is always open by the time its URL arrives, because the paths go first. So in a window that was already in Read mode, a file opened at the top (3 of 3) and went to that line on the next request (2 of 2).
 
-If a later Dinkus asks about every file of a request, or opens a file inside a folder it has been allowed without asking, the notes about those in the README can go. If it gains a way to pass a file's access with a URL, the panel goes altogether.
+#### Many requests in a short time
+
+The tests that drive Dinkus used to send six requests within about two seconds, starting with Dinkus not running. In 1 of 2 such runs, Dinkus ended up showing the text of `sample.md` under the tab named `lines.md`. The files on disk were unchanged. The tests now wait three seconds after each request (`letDinkusSettle` in `src/test/extension.test.ts`), and the one run since then came out right. Someone who uses the command several times in quick succession could meet the same thing.
+
+#### What to report to Textualize
+
+These are the things Dinkus 1.16 does that the README warns users about, under *Ways of opening* and *Pictures in your documents*. Each needs a change in Dinkus and not here. When one is fixed, take out the note about it in the README and, where there is one, in the descriptions of the settings in `package.json`.
+
+| What Dinkus does | Seen with |
+| --- | --- |
+| The tool's URL reaches a Dinkus that is still starting before the file has opened, and the line is lost. | CLI |
+| The tool takes one line, for the first file, so several files cannot each open at their line. | CLI |
+| `--read` with a folder opens the folder twice. | CLI |
+| While a folder window is open, a file can open twice. | CLI, in 2 of 2 runs. URL, in 2 of 4 repeat requests after Dinkus was started on a folder. |
+| A URL gives no access to its file, so Dinkus has to ask the user. | URL |
+| Of several files it has never opened, in one request, Dinkus asks about the first and drops the rest. | URL |
+| A request that needs permission is dropped while a permission panel is up. | URL |
+| A folder that was allowed earlier does not cover the files inside it once it is closed. | URL |
+| In a window in Read mode, the line of a file that is already open arrives one request late. | CLI and URL |
+| Nothing that is sent switches a window back to Edit mode. | CLI and URL |
+| Six requests in two seconds left one file's text under another file's tab. | A mix of all three |
+| A file opened from another app does not join the window of an open folder that contains it, so its slash-rooted pictures stay missing. | All three |
 
 ### Pictures and the root folder
 
 Dinkus opens things in one of two ways: a *folder* (File > Open Folder…), or a document *on its own*. Only a folder gives Dinkus a root, which it needs to resolve picture paths that start with a slash, such as `/assets/a.png`.
 
-A URL for a file opens the document on its own. Tested against Dinkus 1.16.0:
+Every method opens a file as a document on its own. Tested against Dinkus 1.16.0:
 
 | What is sent | What Dinkus does |
 | --- | --- |
-| A URL for the file (what the extension does) | Opens the document on its own, after the permission panel if it has not been allowed the file. It then asks for access to the folder that holds the file's relative pictures. Slash-rooted pictures are not shown, and Dinkus does not ask about them. |
-| A URL for the folder, then a URL for a file inside it | Opens a folder window, and the document on its own in another window. Relative pictures show without a question, slash-rooted ones still do not. |
-| A URL for the same folder twice | Two folder windows. |
+| The file (what the extension does) | Opens the document on its own. It then asks for access to the folder that holds the file's relative pictures. Slash-rooted pictures are not shown, and Dinkus does not ask about them. |
+| The folder, then a file inside it | Opens a folder window, and the document on its own in another window. Relative pictures show without a question, slash-rooted ones still do not. |
+| The same folder twice | Two folder windows. |
+
+The first row was tried with each method. The other two were tried with URLs, and with paths against Dinkus 1.11, with the same result.
 
 So sending the workspace folder as well does not give the document a root, and it leaves an extra window behind each time. That is why the extension sends only the file.
 
-A folder is sent only when the user asks for one, by right-clicking it in the Explorer. Dinkus then opens a folder window with that folder as its root. The URL has no parameter that could carry a root for a file.
+A folder is sent only when the user asks for one, by right-clicking it in the Explorer. Dinkus then opens a folder window with that folder as its root. Neither the URL nor the command-line tool has a parameter that could carry a root for a file.
 
-Supporting slash-rooted pictures needs a change in Dinkus, for example opening a file from another app as a tab in the window of an already-open folder that contains it, or a parameter on the URL that names the root. If that arrives, the place to use it is `buildOpenUrl` in `src/dinkus.ts`, with `vscode.workspace.getWorkspaceFolder(uri)` supplying the root. `examples/image-paths/images.md` is the test case.
+Supporting slash-rooted pictures needs a change in Dinkus, for example opening a file from another app as a tab in the window of an already-open folder that contains it, or a parameter that names the root. If that arrives, the place to use it is the function in `src/dinkus.ts` that makes the request for the method: `buildPathArgs`, `buildCliArgs` or `buildOpenUrl`, with `vscode.workspace.getWorkspaceFolder(uri)` supplying the root. `examples/image-paths/images.md` is the test case.
 
 ## One-time setup
 
@@ -125,12 +194,12 @@ There are three levels. Do the first while developing, and all three before a re
 2. A second VS Code window opens, titled **[Extension Development Host]**, with the `examples` folder open. This window has your working copy of the extension loaded. Your normal VS Code setup is not affected.
 
    Your other installed extensions run in that window too, and their warnings appear in the **Debug Console** alongside anything from this extension. To leave them out, pick **Run Extension (other extensions off)** from the dropdown at the top of the **Run and Debug** view before pressing F5.
-3. In that window, check each of these opens the file in Dinkus. The first time Dinkus is asked for a file or a folder, it shows a panel that says "Dinkus needs your permission to open …": choose **Open**. Do the steps in this order, so that each file has been allowed before a step opens it together with others.
+3. In that window, check each of these opens the file in Dinkus. Check first that **Open in Dinkus: Open Method** in Settings is **Open with paths**, which is the default. With this method Dinkus opens every file and folder without asking for permission.
 
    - [ ] Explorer: right-click `sample.md` > **Open in Dinkus**.
    - [ ] Explorer: right-click the file named `tricky $(name) & 'quotes'.md` > **Open in Dinkus**. It should open normally despite its name.
    - [ ] Explorer: select both files (Cmd-click), right-click one > **Open in Dinkus**. Both should open.
-   - [ ] Explorer: right-click the `image-paths` folder > **Open in Dinkus**. Dinkus should open a folder window with `image-paths` as its root. Close that window in Dinkus before going on: while a folder window is open, files can open behind it or twice.
+   - [ ] Explorer: right-click the `image-paths` folder > **Open in Dinkus**. Dinkus should open a folder window with `image-paths` as its root. Close that window in Dinkus before going on: while a folder window is open, files can open behind it, in a new window, or twice.
    - [ ] Explorer: select `sample.md`, the `assets` folder and `assets/a.png` (Cmd-click), right-click `sample.md` > **Open in Dinkus**. The file and the folder should open, and the picture should not. Close the folder window again.
    - [ ] Explorer: in the menus for `sample.md` and for the `assets` folder, **Open in Dinkus** should be the last entry of the first section, directly below **Open in Integrated Terminal**.
    - [ ] Open `sample.md`, right-click inside the editor > **Open in Dinkus**.
@@ -139,18 +208,36 @@ There are three levels. Do the first while developing, and all three before a re
    - [ ] Press Cmd+Shift+P and run **Open in Dinkus**.
    - [ ] Type something in `sample.md` without saving, then open it in Dinkus. The file should be saved and Dinkus should show the new text.
    - [ ] Open `image-paths/images.md` in Dinkus. Dinkus should ask for access to the `examples` folder; after **Allow…**, pictures B and C should appear. Picture A, whose path starts with a slash, is expected to stay missing: see [Pictures and the root folder](#pictures-and-the-root-folder).
+   - [ ] Open `lines.md` in Dinkus. It should open. This method passes no line, so the caret can be anywhere.
+
+4. Check the two experimental methods. Both depend on how Dinkus behaves, so some of these steps say what Dinkus 1.16 does, which is not always what you would want. If Dinkus does better than a step says, it has changed: update the README and [How Dinkus is asked to open things](#how-dinkus-is-asked-to-open-things).
+
+   The settings you change in the Extension Development Host are your own VS Code settings, so set each one back as the steps say.
+
+   Set **Open Method** to **Open with CLI (experimental)**. Have Dinkus running, in Edit mode, with no folder window open.
+
    - [ ] Open `lines.md`, put the cursor on line 101 and open it in Dinkus. The caret should be on "This is line 101." Put the cursor on line 31 and open it again: the caret should move there, in the same tab.
-   - [ ] Quit Dinkus, put the cursor on line 61 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab and the caret on "This is line 61."
-   - [ ] In Settings, turn off **Open in Dinkus: Open At Cursor Line**. Put the cursor on line 91 and open `lines.md` in Dinkus. The caret should stay where it was. Turn the setting on again.
+   - [ ] Explorer: select `sample.md` and `lines.md` (Cmd-click), right-click one > **Open in Dinkus**. Both should open, with no permission panel. No line is passed when several files are opened.
+   - [ ] Quit Dinkus, put the cursor on line 61 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab. With Dinkus 1.16 the caret is not on line 61: the line is lost when Dinkus has to be started.
    - [ ] In Settings, turn on **Open in Dinkus: Open In Read Mode**. Put the cursor on line 21 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 21." in view. Turn the setting off again, and choose **Edit** in Dinkus: the setting does not switch it back.
 
-4. Check the things that should *not* happen:
+   Set **Open Method** to **Open with URL (experimental)**.
+
+   - [ ] Quit Dinkus. In the Explorer, copy `sample.md` and paste it (Cmd+C, Cmd+V), which makes `sample copy.md`. Open the copy in Dinkus. Dinkus should start and show a panel that says "Dinkus needs your permission to open “sample copy.md”", with the file selected. Choose **Open**: the file should open. Open it once more: Dinkus should not ask again. Close its tab in Dinkus and delete the copy.
+   - [ ] Open `lines.md`, put the cursor on line 101 and open it in Dinkus. There should be no panel, because Dinkus has opened this file before. The caret should be on "This is line 101." Put the cursor on line 31 and open it again: the caret should move there, in the same tab.
+   - [ ] Quit Dinkus, put the cursor on line 71 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab and the caret on "This is line 71."
+   - [ ] In Settings, turn off **Open in Dinkus: Open At Cursor Line**. Put the cursor on line 91 and open `lines.md` in Dinkus. The caret should stay where it was. Turn the setting on again.
+   - [ ] In Settings, turn on **Open in Dinkus: Open In Read Mode**. Put the cursor on line 41 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 41." in view. Put the cursor on line 111 and open it again: with Dinkus 1.16 the view stays at line 41, because in Read mode the line arrives one request late. Turn the setting off again, and choose **Edit** in Dinkus.
+
+   Set **Open Method** back to **Open with paths**.
+
+5. Check the things that should *not* happen:
 
    - [ ] Create a non-Markdown file (for example `notes.txt`). It should have no **Open in Dinkus** entry and no title bar button.
    - [ ] Press Cmd+N for a new untitled file and set its language to Markdown. The menu entries should not appear, because the file is not on disk yet.
    - [ ] In Settings, turn off **Open in Dinkus: Show Editor Title Button**. The button should disappear and the menu entries remain.
 
-5. After changing code, press Cmd+R in the Extension Development Host window to reload it with the new build. Breakpoints set in `src/` in the first window work. To see the extension's log, run **Output: Show Output Channels…** in the development host and pick **Open in Dinkus**.
+6. After changing code, press Cmd+R in the Extension Development Host window to reload it with the new build. Breakpoints set in `src/` in the first window work. To see the extension's log, run **Output: Show Output Channels…** in the development host and pick **Open in Dinkus**. Each use of the command is logged with the method it used.
 
 ### 2. Run the automated tests
 
@@ -160,17 +247,26 @@ npm test
 
 This type-checks and lints the code, builds it, downloads a private copy of VS Code into `.vscode-test/` (first run only, about 370 MB), and runs the tests inside it. A VS Code window flashes open and closes. Dinkus is not started.
 
-To also run the four tests that really start Dinkus:
+To also run the six tests that really start Dinkus, quit Dinkus and run:
 
 ```sh
 npm run test:dinkus
 ```
 
-In order, they open three example files at once (`sample.md`, the file with the tricky name, and `image-paths/images.md`), `lines.md` with the cursor on line 101, `lines.md` again in Read mode with the cursor on line 61, and the `examples` folder.
+In order, they open:
 
-Do the F5 checklist first, and quit Dinkus. The checklist gets Dinkus's permission for each of those files, and the tests cannot answer its panel: a file Dinkus has not been allowed stops at the panel, and the requests that follow it can be lost. If a panel appears, choose **Open** and run the tests again.
+1. three example files at once (`sample.md`, the file with the tricky name, and `image-paths/images.md`) with paths,
+2. the same three with the command-line tool,
+3. the same three with URLs,
+4. `lines.md` with the cursor on line 101, with the command-line tool,
+5. `lines.md` with the cursor on line 61 and in Read mode, with a URL,
+6. the `examples` folder, with paths.
 
-Each test passes when macOS has handed its request to Dinkus. It cannot see inside Dinkus, so look yourself. Expect one window with the four files as tabs, `lines.md` in front in Read mode with "This is line 61." in view, and a folder window for `examples` in front of it. Dinkus may ask about the folder. Check the pictures in the `images.md` tab against the F5 checklist above, and choose **Edit** in Dinkus's title bar afterwards.
+Each test waits three seconds after its request, so the run takes about 17 seconds. Without the wait Dinkus mixed up its tabs: see [Many requests in a short time](#many-requests-in-a-short-time).
+
+Dinkus should not ask for permission. Each test that uses URLs comes after one that opens the same files by path, and Dinkus does not ask about a file it has opened before. If a panel appears all the same, choose **Open** and run the tests again: the tests cannot answer it, and requests that arrive while it is up can be lost.
+
+Each test passes when its request has been handed over. It cannot see inside Dinkus, so look yourself. Expect one window with the four files as tabs, `lines.md` in front in Read mode with "This is line 61." in view, and a folder window for `examples` in front of it. Check the pictures in the `images.md` tab against the F5 checklist above, and choose **Edit** in Dinkus's title bar afterwards.
 
 ### 3. Install the packaged extension
 
@@ -316,4 +412,6 @@ VS Code forks such as Cursor, Windsurf and VSCodium cannot use Microsoft's Marke
   - `navigation@100` (Explorer) puts the entry in VS Code's built-in first section. The number after `@` is its position within the section. VS Code's own entries there end with **Open in Integrated Terminal** at 30 and **Open in External Terminal** at 31, so 100 comes last. Another extension that uses a higher number will sit below it.
   - `Dinkus` (editor and editor tab) is a section of its own. It lands wherever that name sorts among the other sections, which is after VS Code's numbered sections such as `1_modification` and `9_cutcopypaste`.
 - **If Dinkus changes its app identifier.** Update `DINKUS_BUNDLE_ID` in `src/dinkus.ts`. Find the current value with `mdls -name kMDItemCFBundleIdentifier /Applications/Dinkus.app`.
-- **If Dinkus changes its URL scheme.** `buildOpenUrl` in `src/dinkus.ts` is the only place that knows it. Dinkus's own command-line tool, `Dinkus.app/Contents/Resources/bin/dinkus`, is a shell script that builds the same URLs and is a quick way to see what the current version expects. After a Dinkus update, run through the tables in [How Dinkus is asked to open things](#how-dinkus-is-asked-to-open-things) again.
+- **If Dinkus changes its command-line tool.** `DINKUS_CLI` in `src/dinkus.ts` is its path and `buildCliArgs` knows its options. The tool is a shell script, so reading `/Applications/Dinkus.app/Contents/Resources/bin/dinkus` shows what the current version accepts and what it runs. Check that everything it runs is still in `/usr/bin` or `/bin`, because that is the `PATH` it is given.
+- **If Dinkus changes its URL scheme.** `buildOpenUrl` in `src/dinkus.ts` is the only place that knows it. The command-line tool builds the same URLs and is a quick way to see what the current version expects.
+- **After a Dinkus update.** Run through the tables in [How Dinkus is asked to open things](#how-dinkus-is-asked-to-open-things) again. Then bring three places into line with what you found: *Ways of opening* in the README, the descriptions of `openInDinkus.openMethod` in `package.json`, and the list under [What to report to Textualize](#what-to-report-to-textualize).

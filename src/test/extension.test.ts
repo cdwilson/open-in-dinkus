@@ -1,5 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
+import { OPEN_METHODS } from '../dinkus';
 
 const EXTENSION_ID = 'cdwilson.open-in-dinkus';
 const COMMAND_ID = 'openInDinkus.open';
@@ -17,6 +18,31 @@ async function showLinesFileAtLine(line: number): Promise<void> {
 	const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(folder.uri, 'lines.md'));
 	const position = new vscode.Position(line - 1, 0);
 	editor.selection = new vscode.Selection(position, position);
+}
+
+/** Runs `action` with the given openInDinkus settings, and puts the settings back afterwards. */
+async function withSettings<T>(values: Record<string, unknown>, action: () => Thenable<T>): Promise<T> {
+	const settings = vscode.workspace.getConfiguration('openInDinkus');
+	for (const [name, value] of Object.entries(values)) {
+		await settings.update(name, value, vscode.ConfigurationTarget.Global);
+	}
+	try {
+		return await action();
+	} finally {
+		for (const name of Object.keys(values)) {
+			await settings.update(name, undefined, vscode.ConfigurationTarget.Global);
+		}
+	}
+}
+
+/**
+ * Gives Dinkus time to finish with one request before the next test sends
+ * another. Dinkus 1.16 mixed up its tabs when these tests sent it six requests
+ * within two seconds: in one run it showed the text of one file under the tab
+ * of another.
+ */
+async function letDinkusSettle(): Promise<void> {
+	await new Promise((resolve) => setTimeout(resolve, 3000));
 }
 
 suite('extension', () => {
@@ -83,75 +109,93 @@ suite('extension', () => {
 		assert.strictEqual(await vscode.commands.executeCommand(COMMAND_ID, unsaved), false);
 	});
 
-	test('opens at the cursor line unless told not to, and in Read mode only when told to', () => {
+	test('opens with paths, at the cursor line and in Edit mode until the settings say otherwise', () => {
 		const extension = vscode.extensions.getExtension(EXTENSION_ID);
 		assert.ok(extension);
 		const properties = extension.packageJSON.contributes.configuration.properties;
 
+		assert.strictEqual(properties['openInDinkus.openMethod'].default, 'paths');
 		assert.strictEqual(properties['openInDinkus.openAtCursorLine'].default, true);
 		assert.strictEqual(properties['openInDinkus.openInReadMode'].default, false);
 		const settings = vscode.workspace.getConfiguration('openInDinkus');
+		assert.strictEqual(settings.get('openMethod'), 'paths');
 		assert.strictEqual(settings.get('openAtCursorLine'), true);
 		assert.strictEqual(settings.get('openInReadMode'), false);
 	});
 
-	// The tests from here to the end of the group really start Dinkus, so they
-	// only run on request: `npm run test:dinkus`. Each passes when macOS has
-	// handed Dinkus the request. Dinkus asks for permission, in an open panel,
-	// for a file or folder it has not been allowed to read, so what it shows
-	// has to be checked by looking at it: see "Testing" in DEVELOPMENT.md.
-	test('opens real files in Dinkus', async function () {
-		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
-			this.skip();
-		}
-		const folder = vscode.workspace.workspaceFolders?.[0];
-		assert.ok(folder, 'the examples folder should be open in the test instance');
-		const sample = vscode.Uri.joinPath(folder.uri, 'sample.md');
-		const tricky = vscode.Uri.joinPath(folder.uri, "tricky $(name) & 'quotes'.md");
-		const images = vscode.Uri.joinPath(folder.uri, 'image-paths', 'images.md');
-		for (const file of [sample, tricky, images]) {
-			await vscode.workspace.fs.stat(file); // Fails here if an example file was moved.
-		}
+	test('the method picker offers the three methods, each with a label and a description', () => {
+		const extension = vscode.extensions.getExtension(EXTENSION_ID);
+		assert.ok(extension);
+		const picker = extension.packageJSON.contributes.configuration.properties['openInDinkus.openMethod'];
 
-		// The same arguments the Explorer passes for a three-file selection.
-		const opened = await vscode.commands.executeCommand(COMMAND_ID, tricky, [sample, tricky, images]);
-
-		assert.strictEqual(opened, true);
+		assert.deepStrictEqual(picker.enum, [...OPEN_METHODS]);
+		assert.deepStrictEqual(picker.enumItemLabels, [
+			'Open with paths',
+			'Open with CLI (experimental)',
+			'Open with URL (experimental)',
+		]);
+		assert.strictEqual(picker.markdownEnumDescriptions.length, OPEN_METHODS.length);
 	});
 
-	test('opens a real file at the cursor line in Dinkus', async function () {
+	// The tests from here to the end of the group really start Dinkus, so they
+	// only run on request: `npm run test:dinkus`. Each passes when the request
+	// was handed over. What Dinkus shows has to be checked by looking at it:
+	// see "Testing" in DEVELOPMENT.md.
+	for (const method of OPEN_METHODS) {
+		test(`opens real files in Dinkus (${method})`, async function () {
+			if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
+				this.skip();
+			}
+			const folder = vscode.workspace.workspaceFolders?.[0];
+			assert.ok(folder, 'the examples folder should be open in the test instance');
+			const sample = vscode.Uri.joinPath(folder.uri, 'sample.md');
+			const tricky = vscode.Uri.joinPath(folder.uri, "tricky $(name) & 'quotes'.md");
+			const images = vscode.Uri.joinPath(folder.uri, 'image-paths', 'images.md');
+			for (const file of [sample, tricky, images]) {
+				await vscode.workspace.fs.stat(file); // Fails here if an example file was moved.
+			}
+
+			// The same arguments the Explorer passes for a three-file selection.
+			const opened = await withSettings({ openMethod: method }, () =>
+				vscode.commands.executeCommand(COMMAND_ID, tricky, [sample, tricky, images]),
+			);
+
+			assert.strictEqual(opened, true);
+			await letDinkusSettle();
+		});
+	}
+
+	// The two methods that can carry a line. No arguments, as from the Command
+	// Palette: the file in the active editor.
+	test('opens a real file at the cursor line in Dinkus (cli)', async function () {
 		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
 			this.skip();
 		}
 		await showLinesFileAtLine(101);
 
-		// No arguments, as from the Command Palette: the file in the active editor.
-		const opened = await vscode.commands.executeCommand(COMMAND_ID);
+		const opened = await withSettings({ openMethod: 'cli' }, () => vscode.commands.executeCommand(COMMAND_ID));
 
 		assert.strictEqual(opened, true);
+		await letDinkusSettle();
 	});
 
 	// Leaves Dinkus in Read mode: the Edit | Read switch in its title bar goes back.
-	test('opens a real file in Read mode in Dinkus', async function () {
+	test('opens a real file at the cursor line and in Read mode in Dinkus (url)', async function () {
 		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
 			this.skip();
 		}
 		await showLinesFileAtLine(61);
-		const settings = vscode.workspace.getConfiguration('openInDinkus');
-		await settings.update('openInReadMode', true, vscode.ConfigurationTarget.Global);
 
-		try {
-			const opened = await vscode.commands.executeCommand(COMMAND_ID);
+		const opened = await withSettings({ openMethod: 'url', openInReadMode: true }, () =>
+			vscode.commands.executeCommand(COMMAND_ID),
+		);
 
-			assert.strictEqual(opened, true);
-		} finally {
-			await settings.update('openInReadMode', undefined, vscode.ConfigurationTarget.Global);
-		}
+		assert.strictEqual(opened, true);
+		await letDinkusSettle();
 	});
 
-	// Last, because Dinkus may ask for permission for the folder, and a request
-	// that arrives while its panel is up can be lost.
-	test('opens a real folder in Dinkus', async function () {
+	// Last, because a folder window changes where Dinkus opens the files that follow.
+	test('opens a real folder in Dinkus (paths)', async function () {
 		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
 			this.skip();
 		}
