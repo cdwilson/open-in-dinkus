@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { findSelectedFolders, looksLikeMarkdown, partitionTargets, resolveTargets } from '../targets';
+import { cursorLine, findSelectedFolders, looksLikeMarkdown, partitionTargets, resolveTargets } from '../targets';
 
 const file = (name: string) => vscode.Uri.file(`/Users/someone/notes/${name}`);
 const names = (uris: vscode.Uri[]) => uris.map((uri) => uri.path.split('/').pop());
@@ -118,5 +118,27 @@ suite('partitionTargets', () => {
 		assert.deepStrictEqual(result.local, [local]);
 		assert.deepStrictEqual(result.unsaved, [unsaved]);
 		assert.deepStrictEqual(result.notLocal, [remote, virtual]);
+	});
+});
+
+suite('cursorLine', () => {
+	// Lines count from 0 in VS Code and from 1 in Dinkus.
+	const editor = (name: string, line: number) => ({ document: { uri: file(name) }, selection: { active: { line } } });
+
+	test('counts the line from 1', () => {
+		assert.strictEqual(cursorLine(file('a.md'), [editor('a.md', 0)]), 1);
+		assert.strictEqual(cursorLine(file('a.md'), [editor('a.md', 100)]), 101);
+	});
+
+	test('uses the first editor that is showing the file', () => {
+		const editors = [undefined, editor('b.md', 4), editor('a.md', 9), editor('a.md', 30)];
+
+		assert.strictEqual(cursorLine(file('a.md'), editors), 10);
+		assert.strictEqual(cursorLine(file('b.md'), editors), 5);
+	});
+
+	test('has no line for a file that is not showing in an editor', () => {
+		assert.strictEqual(cursorLine(file('a.md'), []), undefined);
+		assert.strictEqual(cursorLine(file('a.md'), [undefined, editor('b.md', 4)]), undefined);
 	});
 });

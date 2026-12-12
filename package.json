@@ -114,6 +114,18 @@
           "default": true,
           "order": 2,
           "markdownDescription": "Save unsaved changes before opening a file in Dinkus. Dinkus reads the file from disk, so with this off it shows the last saved version."
+        },
+        "openInDinkus.openAtCursorLine": {
+          "type": "boolean",
+          "default": true,
+          "order": 3,
+          "markdownDescription": "Open a file in Dinkus at the line the cursor is on in VS Code. This applies to a file that is showing in an editor."
+        },
+        "openInDinkus.openInReadMode": {
+          "type": "boolean",
+          "default": false,
+          "order": 4,
+          "markdownDescription": "Switch Dinkus to Read mode when opening a file. Read mode also applies to the other documents in that Dinkus window, and turning this setting off does not switch Dinkus back to Edit mode: use the **Edit | Read** switch in its title bar."
         }
       }
     }

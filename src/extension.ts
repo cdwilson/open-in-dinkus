@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { launchDinkus, type LaunchFailure } from './dinkus';
-import { findSelectedFolders, partitionTargets, resolveTargets } from './targets';
+import { launchDinkus, type DinkusTarget, type LaunchFailure } from './dinkus';
+import { cursorLine, findSelectedFolders, partitionTargets, resolveTargets } from './targets';
 
 const COMMAND_ID = 'openInDinkus.open';
 const DINKUS_WEBSITE = 'https://dinkus.textualize.io/';
@@ -71,13 +71,21 @@ async function openInDinkus(log: vscode.LogOutputChannel, clicked: unknown, sele
 		}
 	}
 
-	if (vscode.workspace.getConfiguration('openInDinkus').get<boolean>('saveBeforeOpening', true)) {
+	const settings = vscode.workspace.getConfiguration('openInDinkus');
+	if (settings.get<boolean>('saveBeforeOpening', true)) {
 		await saveUnsavedChanges(local, log);
 	}
 
-	const paths = local.map((uri) => uri.fsPath);
-	log.info(`Opening in Dinkus: ${paths.join(', ')}`);
-	const result = await launchDinkus(paths);
+	const atCursorLine = settings.get<boolean>('openAtCursorLine', true);
+	const readMode = settings.get<boolean>('openInReadMode', false);
+	// The active editor first, in case a file is showing in more than one.
+	const editors = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors];
+	const toOpen: DinkusTarget[] = local.map((uri) => ({
+		path: uri.fsPath,
+		line: atCursorLine ? cursorLine(uri, editors) : undefined,
+	}));
+	log.info(`Opening in Dinkus${readMode ? ', in Read mode' : ''}: ${toOpen.map(describeTarget).join(', ')}`);
+	const result = await launchDinkus(toOpen, { readMode });
 	if (result.ok) {
 		return true;
 	}
@@ -110,6 +118,10 @@ async function reportFailure(result: LaunchFailure, log: vscode.LogOutputChannel
 	if (choice === showLog) {
 		log.show();
 	}
+}
+
+function describeTarget(target: DinkusTarget): string {
+	return target.line === undefined ? target.path : `${target.path} (line ${target.line})`;
 }
 
 /** The file in the active editor tab, used when the command is run without arguments. */

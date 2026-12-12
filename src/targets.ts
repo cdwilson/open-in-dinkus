@@ -117,3 +117,19 @@ export function partitionTargets(targets: readonly vscode.Uri[]): PartitionedTar
 	}
 	return result;
 }
+
+/** As much of a text editor as `cursorLine` reads. */
+export interface EditorCursor {
+	document: { uri: vscode.Uri };
+	selection: { active: { line: number } };
+}
+
+/**
+ * The line the cursor is on, counted from 1, in the first of the given editors
+ * that is showing the file. Nothing else has a cursor: not a folder, and not a
+ * file that is only in the Explorer or in a background tab.
+ */
+export function cursorLine(uri: vscode.Uri, editors: readonly (EditorCursor | undefined)[]): number | undefined {
+	const editor = editors.find((candidate) => candidate !== undefined && isSameUri(candidate.document.uri, uri));
+	return editor ? editor.selection.active.line + 1 : undefined;
+}
