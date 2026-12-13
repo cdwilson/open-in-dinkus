@@ -1,7 +1,9 @@
 name: Publish
 
 # Publishes to the Visual Studio Marketplace when a GitHub release is
-# published. Authentication uses Marketplace Trusted Publishing (OIDC): GitHub
+# published. A GitHub release that is marked as a pre-release is published as
+# a pre-release of the extension, and any other as a release for everyone.
+# Authentication uses Marketplace Trusted Publishing (OIDC): GitHub
 # proves to the Marketplace which repository and workflow is running, so no
 # token or password is stored anywhere. See DEVELOPMENT.md for the one-time
 # setup. The file name of this workflow is part of that setup; renaming it
@@ -43,5 +45,32 @@ jobs:
             echo "Release tag $TAG does not match package.json version v$version" >&2
             exit 1
           fi
+      - name: Check the version number suits the kind of release
+        # Releases have an even minor number and pre-releases an odd one: see
+        # "Version numbers" in DEVELOPMENT.md. This stops a pre-release from
+        # going out to everyone because the GitHub release was not marked.
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          minor="$(node -p "require('./package.json').version.split('.')[1]")"
+          if [ "$PRERELEASE" = "true" ] && [ $((minor % 2)) -eq 0 ]; then
+            echo "This GitHub release is marked as a pre-release, but the minor version $minor is even. Pre-releases have an odd minor version." >&2
+            exit 1
+          fi
+          if [ "$PRERELEASE" != "true" ] && [ $((minor % 2)) -eq 1 ]; then
+            echo "The minor version $minor is odd, which is for pre-releases, but this GitHub release is not marked as a pre-release." >&2
+            exit 1
+          fi
       - run: npm test
-      - run: npx vsce publish --oidc
+      - name: Publish
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$PRERELEASE" = "true" ]; then
+            # A pre-release can come from a branch other than main, so the
+            # links in its README point at the files of this tag.
+            npx vsce publish --oidc --pre-release --githubBranch "$TAG"
+          else
+            npx vsce publish --oidc
+          fi

@@ -16,11 +16,17 @@ This is an unofficial, community-made extension. It is not affiliated with or en
 | Editor tab | Right-click the tab of a Markdown file. |
 | Command Palette | Press `Cmd+Shift+P` and run **Open in Dinkus**. |
 
-If the file has unsaved changes, they are saved first so that Dinkus shows the same text as VS Code.
+If the file has unsaved changes, they are saved first so that Dinkus shows the
+same text as VS Code.
+This behavior can be turned off in the VS Code settings (see
+[Settings](#settings)).
 
-A setting chooses between three ways of handing things to Dinkus. With two of them, which are experimental, a file that is showing in a VS Code editor opens in Dinkus **at the line your cursor is on**, and a further setting opens files in Dinkus's **Read mode**. See [Ways of opening](#ways-of-opening).
+A setting chooses between three ways of handing things to Dinkus.
+With two of them, a file that is showing in a VS Code editor opens in Dinkus
+**at the line your cursor is on**, and a further setting opens files in Dinkus's
+**Read mode** (see [Ways of opening](#ways-of-opening)).
 
-**Folders** can be opened too: right-click a folder in the Explorer and choose **Open in Dinkus**. Dinkus opens it as a root folder, the same as its own **File > Open Folder…**. Files inside the folder are not saved first.
+**Folders** can be opened too: right-click a folder in the Explorer and choose **Open in Dinkus**. Dinkus opens it as a root folder, the same as its own **File > Open Folder…**. (note: any open files inside the folder are not saved first).
 
 In the Explorer the entry is in the same place for files and folders: at the end of the first section of the menu, below **Open in Integrated Terminal**. A selection can mix the two, in which case its folders and Markdown files are opened and its other files are left out.
 
@@ -44,19 +50,21 @@ The limits listed below for each method come from Dinkus, or from the tool that 
 
 The extension hands the files and folders to macOS, which passes them to Dinkus the way it does when you double-click a file in the Finder.
 
-- **No line and no Read mode.** A path cannot carry either. The two settings for them do nothing with this method.
-- **While a folder is open in Dinkus,** a file opens in a new window, or as a tab in a window of documents behind the folder's window.
+- **No line and no Read mode.** A path cannot carry either. The two settings for them do nothing when this method is selected.
+- **While a folder is open in Dinkus,** opening a file in that folder opens in a new window, or as a tab in a window of documents behind the folder's window.
 
 ### Open with CLI (experimental)
 
-The extension runs the `dinkus` command-line tool that comes inside the Dinkus app. The tool hands the files and folders to Dinkus as above, waits half a second, and then sends Dinkus the line and the mode. You do not need to install the tool with **Dinkus > Install Command Line Tool…**.
+The extension runs the `dinkus` command-line tool that comes inside the Dinkus app.
+You do not need to install the tool with **Dinkus > Install Command Line Tool…**
+because the extension runs the tool at `/Applications/Dinkus.app/Contents/Resources/bin/dinkus`, which is where the Mac App Store
+installs Dinkus.
 
 - **Dinkus is not running yet:** the file opens, but not at the line, because the line reaches Dinkus before the file has opened. Read mode does arrive. Open the file again once Dinkus is up.
 - **Several files at once:** no line is passed. The tool takes one line, for the first file it is given, so the extension passes the line only when a single file is opened.
 - **A folder with Read mode on** opens twice, in two windows.
 - **While a folder is open in Dinkus,** a file opens twice.
 - **Read mode and the line:** see [Read mode](#read-mode) below. With this method it affects every file opened while Dinkus is already in Read mode.
-- **Where the tool is.** This one is the extension's: it runs the tool at `/Applications/Dinkus.app/Contents/Resources/bin/dinkus`, which is where the Mac App Store installs Dinkus. A Dinkus that has been moved somewhere else is not found.
 
 ### Open with URL (experimental)
 
@@ -88,13 +96,13 @@ No other setup is needed. You do not have to add anything to your `PATH` or crea
 
 ## Settings
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `openInDinkus.showEditorTitleButton` | `true` | Shows the button in the editor title bar. Turn it off to hide the button and keep the menu entries. |
-| `openInDinkus.saveBeforeOpening` | `true` | Saves unsaved changes before opening a file. With this off, Dinkus shows the last saved version. |
-| `openInDinkus.openMethod` | `paths` | How files and folders are handed to Dinkus: `paths`, `cli` or `url`. In the Settings editor these are **Open with paths**, **Open with CLI (experimental)** and **Open with URL (experimental)**. See [Ways of opening](#ways-of-opening). |
-| `openInDinkus.openAtCursorLine` | `true` | Opens a file at the line the cursor is on in VS Code. This applies to a file that is showing in an editor, and it needs **Open with CLI** or **Open with URL**. Otherwise no line is passed and Dinkus picks the place itself. |
-| `openInDinkus.openInReadMode` | `false` | Switches Dinkus to Read mode when opening a file. It needs **Open with CLI** or **Open with URL**. See [Read mode](#read-mode). |
+| Setting | Default | Experimental | What it does |
+| --- | --- | --- | --- |
+| `openInDinkus.showEditorTitleButton` | `true` | No | Shows the button in the editor title bar. Turn it off to hide the button and keep the menu entries. |
+| `openInDinkus.saveBeforeOpening` | `true` | No | Saves unsaved changes before opening a file. With this off, Dinkus shows the last saved version. |
+| `openInDinkus.openMethod` | `paths` | Yes | How files and folders are handed to Dinkus: `paths`, `cli` or `url`. In the Settings editor these are **Open with paths**, **Open with CLI (experimental)** and **Open with URL (experimental)**. See [Ways of opening](#ways-of-opening). |
+| `openInDinkus.openAtCursorLine` | `true` | Yes | Opens a file at the line the cursor is on in VS Code. This applies to a file that is showing in an editor, and it needs **Open with CLI** or **Open with URL**. Otherwise no line is passed and Dinkus picks the place itself. |
+| `openInDinkus.openInReadMode` | `false` | Yes | Switches Dinkus to Read mode when opening a file. It needs **Open with CLI** or **Open with URL**. See [Read mode](#read-mode). |
 
 ## Keyboard shortcut
 
@@ -138,6 +146,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 - **Dinkus comes to the front and the file is not there.** Check the other Dinkus windows in its **Window** menu. With **Open with URL**, look for Dinkus's permission panel, which can be behind another window, and check that Dinkus is version 1.15 or later (**Dinkus > About Dinkus**). [Ways of opening](#ways-of-opening) lists what each method does.
 - **The file opened at the wrong place, or twice.** See the limits of the method you chose in [Ways of opening](#ways-of-opening). **Open with paths** has the fewest.
 - **"The dinkus command-line tool was not found…"** **Open with CLI** needs Dinkus 1.15 or later in the Applications folder. Update Dinkus, or choose another method.
+- **Open in Dinkus is missing from the Explorer menu of a Markdown file.** Right-click another file or folder, then the first one again. VS Code sometimes loses track of the item that was right-clicked, and its own entries such as **Reveal in Finder** are missing then too.
 - **Nothing happens, or you see another error.** Run **Output: Show Output Channels…** from the Command Palette and choose **Open in Dinkus** to see the log, then [open an issue](https://github.com/cdwilson/open-in-dinkus/issues) with what it shows.
 
 ## License

@@ -74,7 +74,7 @@
       "explorer/context": [
         {
           "command": "openInDinkus.open",
-          "when": "isMac && resourceScheme == file && (resourceLangId == markdown || explorerResourceIsFolder)",
+          "when": "isMac && ((resourceScheme == file && (resourceLangId == markdown || resourceExtname =~ /^\\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext)$/i)) || (explorerResourceIsFolder && !remoteName && !virtualWorkspace))",
           "group": "navigation@100"
         }
       ],
@@ -134,18 +134,27 @@
           ],
           "default": "paths",
           "order": 3,
+          "tags": [
+            "experimental"
+          ],
           "markdownDescription": "How files and folders are handed to Dinkus. The two experimental methods can open a file at the cursor line and in Read mode. Each depends on how Dinkus behaves: the extension's README lists what to expect from each."
         },
         "openInDinkus.openAtCursorLine": {
           "type": "boolean",
           "default": true,
           "order": 4,
+          "tags": [
+            "experimental"
+          ],
           "markdownDescription": "Open a file in Dinkus at the line the cursor is on in VS Code. This applies to a file that is showing in an editor. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**."
         },
         "openInDinkus.openInReadMode": {
           "type": "boolean",
           "default": false,
           "order": 5,
+          "tags": [
+            "experimental"
+          ],
           "markdownDescription": "Switch Dinkus to Read mode when opening a file. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**. Read mode also applies to the other documents in that Dinkus window, and turning this setting off does not switch Dinkus back to Edit mode: use the **Edit | Read** switch in its title bar."
         }
       }
@@ -163,7 +172,8 @@
     "pretest": "npm run compile-tests && npm run compile",
     "test": "vscode-test",
     "test:dinkus": "OPEN_IN_DINKUS_E2E=1 npm test",
-    "vsix": "vsce package"
+    "vsix": "vsce package",
+    "vsix:pre-release": "vsce package --pre-release --githubBranch v$npm_package_version"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

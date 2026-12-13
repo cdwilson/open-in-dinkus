@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { OPEN_METHODS } from '../dinkus';
+import { MARKDOWN_EXTENSIONS } from '../targets';
 
 const EXTENSION_ID = 'cdwilson.open-in-dinkus';
 const COMMAND_ID = 'openInDinkus.open';
@@ -64,15 +65,45 @@ suite('extension', () => {
 		for (const [location, items] of Object.entries(menus)) {
 			for (const item of items) {
 				assert.strictEqual(item.command, COMMAND_ID);
-				const conditions = (item.when ?? '').split(' && ');
-				const kind =
-					location === 'explorer/context'
-						? '(resourceLangId == markdown || explorerResourceIsFolder)'
-						: 'resourceLangId == markdown';
-				for (const condition of ['isMac', 'resourceScheme == file', kind]) {
+				const when = item.when ?? '';
+				if (location === 'explorer/context') {
+					// A local Markdown file, known by its language or by its file name,
+					// or a folder in a window that is neither remote nor virtual. The
+					// folder half does not look at the clicked item: see "How the
+					// extension works" in DEVELOPMENT.md.
+					const file = 'isMac && ((resourceScheme == file && (resourceLangId == markdown || resourceExtname =~ /';
+					const folder = '/i)) || (explorerResourceIsFolder && !remoteName && !virtualWorkspace))';
+					assert.ok(when.startsWith(file) && when.endsWith(folder), `explorer/context has an unexpected condition: ${when}`);
+					continue;
+				}
+				const conditions = when.split(' && ');
+				for (const condition of ['isMac', 'resourceScheme == file', 'resourceLangId == markdown']) {
 					assert.ok(conditions.includes(condition), `${location} is missing "${condition}"`);
 				}
 			}
+		}
+	});
+
+	test('the Explorer entry knows a Markdown file by the same file extensions as the command', () => {
+		const extension = vscode.extensions.getExtension(EXTENSION_ID);
+		assert.ok(extension);
+		const menus = extension.packageJSON.contributes.menus as Record<string, MenuItem[]>;
+
+		// VS Code can leave the language of an Explorer item unknown (see "How
+		// the extension works" in DEVELOPMENT.md), so the entry also goes by the
+		// file extension.
+		const found = /resourceExtname =~ \/(.+)\/i/.exec(menus['explorer/context'][0].when ?? '');
+		assert.ok(found, 'the Explorer entry has no resourceExtname condition');
+		const byName = new RegExp(found[1], 'i');
+
+		const listed = /\((.+)\)/.exec(found[1])?.[1].split('|').map((name) => `.${name}`) ?? [];
+		assert.deepStrictEqual(listed.sort(), [...MARKDOWN_EXTENSIONS].sort());
+		for (const name of MARKDOWN_EXTENSIONS) {
+			assert.ok(byName.test(name), `${name} does not match`);
+			assert.ok(byName.test(name.toUpperCase()), `${name.toUpperCase()} does not match`);
+		}
+		for (const name of ['', '.txt', '.mdx', '.png', 'md', '.md.bak', '.amd']) {
+			assert.ok(!byName.test(name), `"${name}" should not match`);
 		}
 	});
 
@@ -135,6 +166,20 @@ suite('extension', () => {
 			'Open with URL (experimental)',
 		]);
 		assert.strictEqual(picker.markdownEnumDescriptions.length, OPEN_METHODS.length);
+	});
+
+	test('the method picker and the line and Read mode settings are marked as experimental', () => {
+		const extension = vscode.extensions.getExtension(EXTENSION_ID);
+		assert.ok(extension);
+		const properties = extension.packageJSON.contributes.configuration.properties;
+
+		// The Settings editor shows its Experimental badge for this tag.
+		for (const name of ['openMethod', 'openAtCursorLine', 'openInReadMode']) {
+			assert.deepStrictEqual(properties[`openInDinkus.${name}`].tags, ['experimental'], name);
+		}
+		for (const name of ['showEditorTitleButton', 'saveBeforeOpening']) {
+			assert.strictEqual(properties[`openInDinkus.${name}`].tags, undefined, name);
+		}
 	});
 
 	// The tests from here to the end of the group really start Dinkus, so they

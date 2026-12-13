@@ -1,8 +1,12 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-/** File extensions VS Code treats as Markdown by default. */
-const MARKDOWN_EXTENSIONS = new Set([
+/**
+ * File extensions VS Code treats as Markdown by default. The condition of the
+ * Explorer menu entry in package.json lists the same ones; a test fails when
+ * the two differ.
+ */
+export const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set([
 	'.md',
 	'.markdown',
 	'.mdown',

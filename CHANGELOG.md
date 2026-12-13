@@ -2,7 +2,7 @@
 
 All notable changes to the Open in Dinkus extension are listed here.
 
-## 0.3.0
+## 0.3.0 (pre-release)
 
 - New setting `openInDinkus.openMethod` chooses how files and folders are
   handed to Dinkus:
@@ -20,6 +20,18 @@ All notable changes to the Open in Dinkus extension are listed here.
   line is lost when Dinkus has to be started first. With URLs, Dinkus asks
   for permission for a file or folder it has never opened. "Ways of opening"
   in the README lists what to expect from each.
+- The three settings named above carry the **Experimental** badge in the
+  Settings editor.
+- Fixed: **Open in Dinkus** could be missing from the Explorer menu in two
+  cases where VS Code loses track of the item that was right-clicked. Its own
+  entries, such as **Reveal in Finder**, go missing the same way.
+  - With the **Open Editors** section showing and no file open, a right-click
+    on the empty area below the files did not offer it.
+  - After a window reload, the Markdown file that was selected in the
+    Explorer did not offer it until the file was opened or another item was
+    clicked.
+- In the Explorer, `.md` files that VS Code gives another language, such as
+  `SKILL.md`, now get **Open in Dinkus** too.
 
 ## 0.2.0
 

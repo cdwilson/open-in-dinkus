@@ -28,6 +28,12 @@ A VS Code extension is a folder with a `package.json` (the *manifest*) and some 
 
 The `when` conditions in `contributes.menus` control where the command is visible: only on macOS (`isMac`), only for Markdown (`resourceLangId == markdown`), and only for files on the local disk (`resourceScheme == file`). The Explorer entry also accepts folders (`explorerResourceIsFolder`). It is one entry with one position for both, which is what keeps the menu the same whether a file or a folder is right-clicked.
 
+The condition of the Explorer entry is longer than the others, because VS Code can lose track of the item that was right-clicked there. Two cases were seen in VS Code 1.150, and the second also in 1.149. In both, VS Code's own entries go missing from the menu too.
+
+- **The language of one file stays unknown.** VS Code works out `resourceLangId` for the Explorer item that has the focus, and works it out again only when another item gets the focus or the file is opened in an editor. When a window is reloaded, the item that had the focus gets it back before VS Code knows which files are Markdown, so the language of that one file stays unknown, and VS Code's own **Open Preview** is missing from its menu. So the entry also knows a Markdown file by its file extension (`resourceExtname`). The file extensions in the condition are the ones in `MARKDOWN_EXTENSIONS` in `src/targets.ts`, which the command uses for a selection of several items; a test fails when the two lists differ. Going by the name also gives the entry to `.md` files that VS Code gives another language, such as `SKILL.md` and `*.prompt.md`.
+- **The details of the item are cleared.** With the **Open Editors** section showing in the Explorer, VS Code replaces or clears the keys that describe the right-clicked item (`resourceScheme`, `resourceExtname` and the rest of that family), and the Explorer does not write them again when the item is the one it described last. The usual way to meet this is a right-click on the empty area below the files, which stands for the workspace folder, while no editor is open: the menu then has no **Reveal in Finder**, and it has **Download…**, which is meant for files that are not on this computer. `explorerResourceIsFolder` is not affected. So for a folder the entry does not look at `resourceScheme`. It asks that the window is not a remote one (`!remoteName`) and not a virtual workspace (`!virtualWorkspace`). In a local window that also holds a folder from another file system, that folder gets the entry, and the command then says that Dinkus cannot open it. `remoteName` is defined by VS Code but is not in its list of when clause contexts; were it to go away, `!remoteName` would be true everywhere and folders in remote windows would get the entry.
+- **Not covered.** With **Open Editors** showing, a Markdown file that was opened by a click and then closed has no entry when it is right-clicked next: nothing describes the item, not even its name. VS Code's own **Reveal in Finder** and **Copy Path** are missing then too. Right-clicking another item first brings everything back.
+
 ### How Dinkus is asked to open things
 
 The `openInDinkus.openMethod` setting chooses between three ways of handing files and folders to Dinkus. Each is one program, run once for each use of the command by `launchDinkus` in `src/dinkus.ts`.
@@ -352,16 +358,31 @@ Publishing the first version by hand is the simplest way to confirm that the pub
 
 Do not rename `publish.yml` afterwards; the policy identifies the workflow by that file name.
 
-This workflow has not been run yet, because it needs the publisher and policy above. Treat the first automated release as a test: watch the run, and if it fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is another reason to do the first release by hand.
+This setup is done for this repository: the workflow published `0.2.0` on November 16, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
+
+### Version numbers
+
+The Marketplace keeps two channels for one extension. A *release* goes to everyone. A *pre-release* goes only to people who choose **Install Pre-Release Version** or **Switch to Pre-Release Version** on the extension's page in VS Code.
+
+Both channels use plain `major.minor.patch` numbers. The Marketplace does not accept a number such as `0.3.0-beta.1`, and a pre-release and a release cannot share a number. This extension follows the convention that the VS Code documentation recommends:
+
+| Channel | Minor number | Examples |
+| --- | --- | --- |
+| Release | Even | `0.2.0`, `0.2.1`, `0.4.0` |
+| Pre-release | Odd | `0.3.0`, `0.3.1`, `0.5.0` |
+
+VS Code updates each person to the highest number their channel allows. People on pre-release `0.3.1` therefore stay on it when a fix goes out as release `0.2.1`, and move to release `0.4.0` when that comes out. They get the next pre-release, `0.5.0`, without choosing it again.
+
+The publish workflow holds to the convention. It refuses an odd minor number for a release and an even one for a pre-release, so forgetting to mark a GitHub release as a pre-release cannot send a pre-release to everyone.
 
 ### Every later release
 
 1. Describe the changes in `CHANGELOG.md` under a new version heading and commit.
-2. Bump the version. This updates `package.json`, commits, and creates a matching `v…` tag:
+2. Bump the version. This updates `package.json`, commits, and creates a matching `v…` tag. For new features, give the number yourself: `npm version minor` would give an odd minor number, which is for pre-releases.
 
    ```sh
-   npm version patch   # 0.1.0 -> 0.1.1, for fixes
-   npm version minor   # 0.1.0 -> 0.2.0, for new features
+   npm version patch   # 0.2.0 -> 0.2.1, for fixes
+   npm version 0.4.0   # for new features: the next even minor number
    ```
 
 3. Push the commit and the tag, and wait for the CI check on GitHub to pass:
@@ -373,16 +394,88 @@ This workflow has not been run yet, because it needs the publisher and policy ab
 4. Publish a GitHub release for that tag. This starts the publish workflow:
 
    ```sh
-   gh release create v0.1.1 --generate-notes
+   gh release create v0.2.1 --generate-notes
    ```
 
    You can also do this on GitHub: **Releases > Draft a new release**, choose the tag, **Publish release**.
 
-5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, and it runs the tests first.
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first.
 
 A version number can be published only once. If a release goes wrong, fix the problem and release the next patch version.
 
 **Manual fallback.** Run `npm run vsix`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`.
+
+### Pre-releases
+
+A pre-release lets people try a change before everyone gets it. Everyone who has not asked for pre-releases stays on the latest release.
+
+#### Publish a pre-release
+
+A pre-release can be made from any branch: nothing has to be merged into `main` first. The steps are those of [Every later release](#every-later-release), with an odd minor number and a GitHub release that is marked as a pre-release.
+
+1. On the branch, describe the changes in `CHANGELOG.md` under a heading that says what it is, such as `## 0.3.0 (pre-release)`, and commit.
+2. Bump the version:
+
+   ```sh
+   npm version 0.3.0   # the first pre-release after release 0.2.x: the next odd minor number
+   npm version patch   # 0.3.0 -> 0.3.1, for each pre-release after that
+   ```
+
+3. Push the branch and the tag:
+
+   ```sh
+   git push --follow-tags -u origin <branch>
+   ```
+
+   The CI check runs only for `main` and for pull requests, so open a pull request for the branch if you want it. The publish workflow runs the tests itself in any case.
+
+4. Publish a GitHub release for the tag, marked as a pre-release. The mark is what makes the workflow publish a pre-release:
+
+   ```sh
+   gh release create v0.3.0 --prerelease --generate-notes
+   ```
+
+   On GitHub: **Releases > Draft a new release**, choose the tag, tick **Set as a pre-release**, **Publish release**.
+
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the minor number is even.
+
+6. When the Marketplace has verified the upload, check both channels:
+
+   - [ ] In a VS Code that has the extension installed, its page in the Extensions view should still show the release version, with a **Switch to Pre-Release Version** button.
+   - [ ] After choosing that button, the page should show the pre-release version, and what the pre-release adds should be there. To install it from a terminal instead: `code --install-extension cdwilson.open-in-dinkus --pre-release`.
+
+Three things to know:
+
+- **The workflow that runs is the copy of `publish.yml` in the tagged commit.** A branch whose `publish.yml` has no step named *Check the version number suits the kind of release* would publish to everyone. Merge `main` into such a branch first, or bring that file over.
+- **Links in the README of a pre-release** point at the files of its tag on GitHub, not at `main`, because the branch may differ from `main`. The workflow passes `--githubBranch` for this.
+- **Nobody is told.** The README that people on the release see does not mention the pre-release, so say where you want testers to find it, for example in a GitHub issue.
+
+**Manual fallback.** Push the tag, run `npm run vsix:pre-release` in place of `npm run vsix`, and upload the file in the same way as a release. The pre-release mark is inside the `.vsix`, so the upload itself is no different. Then check both channels as in step 6.
+
+#### Fix the release while a pre-release is out
+
+Release the fix from `main` as usual, for example as `0.2.1`. People on the pre-release do not get it, because their `0.3.x` is the higher number. So merge `main` into the pre-release branch, keep the branch's version number where `package.json` conflicts, and publish the next pre-release.
+
+#### Turn a pre-release into a release
+
+This differs from an ordinary release in the first three steps.
+
+1. Merge the branch into `main` through a pull request, so that the CI check runs on the result.
+2. On `main`, add a heading for the release to `CHANGELOG.md`, above the pre-release headings, and commit. People on the release read the list from there down, so the pre-release entries below it tell them what is new. Under the new heading, say that it brings the pre-release to everyone, and list what changed since the last pre-release.
+3. Bump to the next even minor number, never to the number of the pre-release:
+
+   ```sh
+   npm version 0.4.0   # after pre-releases 0.3.x
+   ```
+
+4. Push and publish as in steps 3 to 5 of [Every later release](#every-later-release), without `--prerelease`:
+
+   ```sh
+   git push --follow-tags
+   gh release create v0.4.0 --generate-notes
+   ```
+
+VS Code then updates the people on the pre-release to `0.4.0` too, because it is the higher number. They have nothing to do. The next pre-release is `0.5.0`.
 
 ### Optional: publish to Open VSX
 
@@ -402,7 +495,8 @@ VS Code forks such as Cursor, Windsurf and VSCodium cannot use Microsoft's Marke
 
 - **Dependency updates.** Dependabot opens a weekly pull request for the build tools and GitHub Actions. If CI passes, merge it. None of these tools ship inside the extension; it has no runtime dependencies, and a test fails if one is added.
 - **TypeScript 7.** TypeScript stays on version 6 for now. `typescript-eslint`, which the linter is built on, does not accept version 7 yet, and `npm ci` refuses to install the two together. `.github/dependabot.yml` tells Dependabot to skip TypeScript's major versions for that reason. When `npm view typescript-eslint peerDependencies` shows a `typescript` range that includes 7, remove that entry and Dependabot will propose the update.
-- **Minimum VS Code version.** `engines.vscode` in `package.json` is the oldest VS Code the extension supports. The `@types/vscode` version must be the same and never higher, so that code cannot use features missing from that version. Raise both together.
+- **Minimum VS Code version.** `engines.vscode` in `package.json` is the oldest VS Code the extension supports. The `@types/vscode` version must be the same and never higher, so that code cannot use features missing from that version. Raise both together. Pre-releases need it to be 1.63 or later.
+- **The Experimental badge.** `"tags": ["experimental"]` on a setting in `package.json` puts the **Experimental** badge next to its name in the Settings editor. `openInDinkus.openMethod`, `openInDinkus.openAtCursorLine` and `openInDinkus.openInReadMode` have it. VS Code shows the badge from version 1.95; older versions show the setting without it. When the methods stop being experimental, remove the tags and the word `(experimental)` from `enumItemLabels` together. The tests check both.
 - **Install scripts.** `allowScripts` in `package.json` stops two build tools from running scripts during `npm install`. Both work without them. If a future tool needs its install script, npm prints a notice; review it with `npm install-scripts ls` before approving.
 - **`overrides` in `package.json`.** These force patched versions of four packages used internally by the test and lint tools. When `npm audit` reports nothing without an entry, the entry can be removed.
 - **The icons.** Both come from the Dinkus logo at <https://dinkus.textualize.io/assets/img/dinkus.webp>, which belongs to Textualize.
