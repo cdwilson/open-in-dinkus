@@ -1,13 +1,15 @@
 name: Publish
 
-# Publishes to the Visual Studio Marketplace when a GitHub release is
-# published. A GitHub release that is marked as a pre-release is published as
-# a pre-release of the extension, and any other as a release for everyone.
-# Authentication uses Marketplace Trusted Publishing (OIDC): GitHub
-# proves to the Marketplace which repository and workflow is running, so no
-# token or password is stored anywhere. See DEVELOPMENT.md for the one-time
-# setup. The file name of this workflow is part of that setup; renaming it
-# breaks publishing until the Marketplace policy is updated.
+# Publishes to the Visual Studio Marketplace and to Open VSX when a GitHub
+# release is published. A GitHub release that is marked as a pre-release is
+# published as a pre-release of the extension, and any other as a release for
+# everyone. Both registries get the same .vsix file.
+# Authentication uses Trusted Publishing (OIDC) at both: GitHub proves to the
+# registry which repository and workflow is running, so no token or password
+# is stored anywhere. See DEVELOPMENT.md for the one-time setup at each. The
+# file name of this workflow is part of both setups; renaming it breaks
+# publishing until the Marketplace policy and the Open VSX registration are
+# made again.
 
 on:
   release:
@@ -25,7 +27,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write # lets the job request the OIDC token used to publish
+      id-token: write # lets the job request the OIDC tokens used to publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +64,7 @@ jobs:
             exit 1
           fi
       - run: npm test
-      - name: Publish
+      - name: Package
         env:
           PRERELEASE: ${{ github.event.release.prerelease }}
           TAG: ${{ github.event.release.tag_name }}
@@ -70,8 +72,17 @@ jobs:
           # The links in the README point at the files of this tag, so they
           # keep showing what this version shipped. main is ahead of every
           # version, and a fix comes from a release branch.
+          # --pre-release writes the pre-release mark into the file, which is
+          # where the Marketplace and Open VSX both read it.
           if [ "$PRERELEASE" = "true" ]; then
-            npx vsce publish --oidc --pre-release --githubBranch "$TAG"
+            npx vsce package --pre-release --githubBranch "$TAG" --out open-in-dinkus.vsix
           else
-            npx vsce publish --oidc --githubBranch "$TAG"
+            npx vsce package --githubBranch "$TAG" --out open-in-dinkus.vsix
           fi
+      # --skip-duplicate in the two steps below lets a run that failed be
+      # started again: a registry that already has this version is passed
+      # over, and the other one still gets it.
+      - name: Publish to the Visual Studio Marketplace
+        run: npx vsce publish --oidc --skip-duplicate --packagePath open-in-dinkus.vsix
+      - name: Publish to Open VSX
+        run: npx ovsx publish open-in-dinkus.vsix --trusted-publishing --skip-duplicate

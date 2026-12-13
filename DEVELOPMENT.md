@@ -302,7 +302,9 @@ Extensions are published to the [Visual Studio Marketplace](https://marketplace.
 
 A publisher also has a display name, which is what the Marketplace and the Extensions view of VS Code show next to the extension. For this extension it is **Chris Wilson**. The display name is set on the publisher's Marketplace profile, not in `package.json`, so an extension installed from a local `.vsix` shows `cdwilson` instead.
 
-> **About older tutorials.** Many guides tell you to create an Azure DevOps Personal Access Token and run `vsce login` and `vsce publish`. Microsoft retires those tokens on **December 1, 2026**, so this guide does not use them. The two methods below need no token: uploading through the website, and publishing from GitHub Actions with Trusted Publishing.
+Every version also goes to [Open VSX](https://open-vsx.org/). VS Code forks such as Cursor, Windsurf and VSCodium cannot use Microsoft's Marketplace, and install from Open VSX instead. Open VSX calls a publisher a *namespace* and takes its name from the same `publisher` field, so the extension is `cdwilson.open-in-dinkus` there too.
+
+> **About older tutorials.** Many guides tell you to create an Azure DevOps Personal Access Token and run `vsce login` and `vsce publish`. Microsoft retires those tokens on **December 1, 2026**, so this guide does not use them. The two ways of publishing to the Marketplace below need no token: uploading through the website, and publishing from GitHub Actions with Trusted Publishing.
 
 ### Before the first release
 
@@ -341,7 +343,7 @@ Publishing the first version by hand is the simplest way to confirm that the pub
 
 ### Set up automated releases (one time)
 
-`.github/workflows/publish.yml` publishes to the Marketplace whenever you publish a GitHub release. It signs in with *Trusted Publishing*: GitHub proves to the Marketplace which repository and workflow is running, so no secret is stored anywhere. You tell the Marketplace once which workflow to trust:
+`.github/workflows/publish.yml` publishes to the Marketplace and to Open VSX whenever you publish a GitHub release. It signs in to each with *Trusted Publishing*: GitHub proves to the registry which repository and workflow is running, so no secret is stored anywhere. You tell each registry once which workflow to trust. This section is the Marketplace's half, and [Set up Open VSX](#set-up-open-vsx-one-time) is the other.
 
 1. Go to <https://marketplace.visualstudio.com/manage> and open the `cdwilson` publisher.
 2. Select **Trusted Publishing**, then expand **Create**.
@@ -357,9 +359,63 @@ Publishing the first version by hand is the simplest way to confirm that the pub
 
 4. Select **Create**.
 
-Do not rename `publish.yml` afterwards; the policy identifies the workflow by that file name.
+Do not rename `publish.yml` afterwards; the Marketplace policy and the Open VSX registration both identify the workflow by that file name.
 
-This setup is done for this repository: the workflow published release `0.2.0` on November 16, 2026, and pre-release `0.3.0` on December 12, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
+This setup is done for this repository: the workflow published release `0.2.0` to the Marketplace on November 16, 2026, and pre-release `0.3.0` on December 12, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
+
+### Set up Open VSX (one time)
+
+Open VSX has its own [Trusted Publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing), but it cannot be the first thing you set up. A trusted publisher is registered for an extension that already has a version on Open VSX, and only an owner of its namespace can register one. So the first versions go up by hand with an access token, and the token is deleted once the workflow can publish.
+
+**This setup is not done yet for this repository.** Until step 7 is done, the **Publish to Open VSX** step of the workflow fails, after the Marketplace has the version. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to finish such a run.
+
+1. Create an [Eclipse account](https://accounts.eclipse.org/user/register), entering your GitHub username in the form.
+2. Sign in at <https://open-vsx.org> with GitHub. Under **Settings > Profile**, select **Log in with Eclipse**, then read and accept the Publisher Agreement.
+3. Under **Settings > Access Tokens**, generate a token. Give it any description, leave **Namespace** and **Extension** empty, and leave **Publishing only** unticked: the namespace does not exist yet, and a publishing-only token cannot create one. Copy the token. It is shown only once. Give it to the terminal that you will use for the next two steps:
+
+   ```sh
+   read -rs OVSX_PAT && export OVSX_PAT
+   ```
+
+   Run the command first. The terminal then waits without showing anything: paste the token and press Return. Nothing appears when you paste. `echo ${#OVSX_PAT}` prints the length of the token, which shows that it arrived.
+
+   `ovsx` reads the token from that variable, in this terminal only. Entered this way it is not shown, does not land in the shell history, and is not saved anywhere.
+
+4. Create the namespace:
+
+   ```sh
+   npx ovsx create-namespace cdwilson
+   ```
+
+   Spell it exactly as `publisher` in `package.json`, capitals included. Trusted Publishing compares the two letter for letter.
+
+5. Publish the versions that people can install today: the release, and the pre-release if its number is higher. In December 2026 those are `0.2.0` and `0.3.0`. Take each file from the Marketplace, so that Open VSX gets exactly the file the Marketplace has:
+
+   ```sh
+   for version in 0.2.0 0.3.0; do
+     curl --fail --location --compressed --output "open-in-dinkus-$version.vsix" \
+       "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/cdwilson/vsextensions/open-in-dinkus/$version/vspackage" &&
+       npx ovsx publish "open-in-dinkus-$version.vsix"
+   done
+   ```
+
+   The pre-release mark is inside the file, so `0.3.0` arrives as a pre-release without an option that says so. <https://open-vsx.org/extension/cdwilson/open-in-dinkus> should now show the extension.
+
+6. Claim the namespace. Creating it made you a *contributor*, who can publish with a token but cannot register a trusted publisher. Open an issue at <https://github.com/EclipseFdn/open-vsx.org/issues/new/choose> with the **Claim namespace ownership** template. Its first option fits: `cdwilson` is also a publisher on the Visual Studio Marketplace, with an extension whose `package.json` names a repository that belongs to the GitHub account making the request. The Eclipse Foundation's staff handle these issues by hand, and nothing says how long that takes. Until they grant it, the extension's page on Open VSX warns that the namespace is unverified.
+
+7. When you are an owner, register the workflow. At <https://open-vsx.org/user-settings/trusted-publishers>, choose the namespace `cdwilson`, add a trusted publisher of the kind **GitHub Actions**, and fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Extension | `open-in-dinkus` |
+   | Organization or User name | `cdwilson` |
+   | Repository name | `open-in-dinkus` |
+   | Workflow filename | `publish.yml` |
+   | Environment name | leave empty |
+
+8. Delete the token under **Settings > Access Tokens**, and run `unset OVSX_PAT`. Nothing needs a token from here on. Then change the note at the top of this section to say that the setup is done.
+
+The registration is not tied to a branch or a tag: every run of `publish.yml` in this repository may publish the extension. A registration cannot be edited, only deleted and made again, which is what to do when the repository is renamed or moved. It stops working, without being deleted, while Open VSX has no version of the extension at all.
 
 ### Version numbers
 
@@ -375,6 +431,10 @@ Both channels use plain `major.minor.patch` numbers. The Marketplace does not ac
 VS Code updates each person to the highest number their channel allows. People on pre-release `0.3.1` therefore stay on it when a fix goes out as release `0.2.1`, and move to release `0.4.0` when that comes out. They get the next pre-release, `0.5.0`, without choosing it again.
 
 The publish workflow holds to the convention. It refuses an odd minor number for a release and an even one for a pre-release, so forgetting to mark a GitHub release as a pre-release cannot send a pre-release to everyone.
+
+Open VSX keeps the same two kinds of version. What makes a version a pre-release is a mark inside the `.vsix` file. Open VSX reads the mark there and hands it on to the editor with every version, as the Marketplace does, so the numbers above mean the same at both. How an editor then offers the two channels is up to the editor. That has not been tried in each fork.
+
+Both websites show the version with the highest number on the extension's page, so after a pre-release that is the pre-release. Open VSX adds *(pre-release version)* next to the number. The Marketplace gives the number alone.
 
 ### Branches and tags
 
@@ -459,18 +519,19 @@ A pre-release lets people try a change before everyone gets it. Everyone who has
 
    On GitHub: **Releases > Draft a new release**, choose the tag, paste what `node release-notes.mjs` prints as the description, tick **Set as a pre-release**, **Publish release**.
 
-5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is even, and it runs the tests first.
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is even, and it runs the tests first. Then it publishes to the Marketplace, and after that to Open VSX. If the run fails, see [When the publish workflow fails](#when-the-publish-workflow-fails).
 
 6. When the Marketplace has verified the upload, check both channels:
 
    - [ ] In a VS Code that has the extension installed, its page in the Extensions view should still show the release version, with a **Switch to Pre-Release Version** button.
    - [ ] After choosing that button, the page should show the pre-release version, and what the pre-release adds should be there. To install it from a terminal instead: `code --install-extension cdwilson.open-in-dinkus --pre-release`.
+   - [ ] <https://open-vsx.org/extension/cdwilson/open-in-dinkus> should show the pre-release version, with *(pre-release version)* next to its number.
 
 **Nobody is told about a pre-release.** VS Code does not announce it. People on the release keep their version, and the only sign of the pre-release is the **Switch to Pre-Release Version** button on the extension's page. If you want people to try it, tell them yourself, for example in the GitHub issue that asked for the change, and say how to switch.
 
 A version number can be published only once. If a pre-release goes wrong, fix the problem on `main` and publish the next one.
 
-**Manual fallback.** Push the tag, run `npm run vsix:pre-release`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`. The pre-release mark is inside the file, so the upload is the same as for a release. Then check both channels as in step 6.
+**Manual fallback.** Push the tag, run `npm run vsix:pre-release`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`. The pre-release mark is inside the file, so the upload is the same as for a release. Then check both channels as in step 6. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to give the file to Open VSX.
 
 ### Publish a release
 
@@ -497,7 +558,7 @@ A release goes to everyone. It is made from `main`, so everything on `main` goes
 
    On GitHub: **Releases > Draft a new release**, choose the tag, paste what `node release-notes.mjs` prints as the description, **Publish release**.
 
-5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first.
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first. Then it publishes to the Marketplace, and after that to Open VSX. If the run fails, see [When the publish workflow fails](#when-the-publish-workflow-fails).
 
 6. Delete the branch of the release before it, if there is one. VS Code updates everyone to the new release, the people on a pre-release too, because it is the higher number. So the older release gets no more fixes.
 
@@ -512,7 +573,7 @@ The next pre-release is then `0.5.0`.
 
 A version number can be published only once. If a release goes wrong, [publish a fix](#publish-a-fix-for-the-release) as the next patch version.
 
-**Manual fallback.** Push the tag, run `npm run vsix`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`.
+**Manual fallback.** Push the tag, run `npm run vsix`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to give the file to Open VSX.
 
 ### Publish a fix for the release
 
@@ -553,39 +614,40 @@ When the release needs a fix, `main` usually holds changes that are not ready fo
    node release-notes.mjs | gh release create v0.4.1 --notes-file -
    ```
 
-8. Watch the run under the repository's **Actions** tab, or with `gh run watch`.
+8. Watch the run under the repository's **Actions** tab, or with `gh run watch`. If the run fails, see [When the publish workflow fails](#when-the-publish-workflow-fails).
 9. Back on `main`, copy the section of the fix and its link line into `CHANGELOG.md`, as [The changelog](#the-changelog) describes, commit and push.
 10. If a pre-release with a higher number is out, [publish the next pre-release](#publish-a-pre-release). The people on it do not get the fix otherwise, because their `0.5.x` is the higher number.
 
-**Manual fallback.** On the release branch, push the tag, run `npm run vsix`, and upload the file as for a release.
+**Manual fallback.** On the release branch, push the tag, run `npm run vsix`, and upload the file as for a release. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to give the file to Open VSX.
 
 **The first release branch, `release/0.2`,** starts at `v0.2.0`, which is older than pre-releases, the changelog format and this way of working. No fix has gone out from a release branch yet, so expect to adjust these steps the first time. On that branch:
 
-- Make it with `git switch -c release/0.2 v0.2.0`, and bring the workflows and `release-notes.mjs` over from `main` as its first commit:
+- Make it with `git switch -c release/0.2 v0.2.0`, and bring the workflows and `release-notes.mjs` over from `main` as its first commit, with the `ovsx` tool that the publish workflow now runs:
 
   ```sh
   git checkout main -- .github/workflows release-notes.mjs
-  git commit -m "Bring the workflows and release-notes.mjs over from main"
+  npm install --save-dev ovsx
+  git commit -am "Bring the workflows, release-notes.mjs and ovsx over from main"
   ```
 
-  The workflows of `0.2.0` do not check pushes to a release branch, and do not check that the version number suits the kind of release. `0.2.0` has no `release-notes.mjs`.
+  The workflows of `0.2.0` do not check pushes to a release branch, do not check that the version number suits the kind of release, and do not publish to Open VSX. `0.2.0` has no `release-notes.mjs`, and `ovsx` is not among its build tools.
 
 - `CHANGELOG.md` there is in an older form, with no `## [Unreleased]` and no links. When the copy of a fix conflicts in that file, keep the file of the branch, and write the fix up as a `## 0.2.1` section above `## 0.2.0`, in the form the file has. `release-notes.mjs` reads that form too. The copy of the section on `main` takes the form of the file there.
 - The manual fallback there is `npm run vsix` as it was in `0.2.0`, which is fine: the README of `0.2.0` links only to `SECURITY.md` and `LICENSE`.
 
-### Optional: publish to Open VSX
+### When the publish workflow fails
 
-VS Code forks such as Cursor, Windsurf and VSCodium cannot use Microsoft's Marketplace; they install from [Open VSX](https://open-vsx.org/). To list the extension there as well:
+The workflow publishes to the Marketplace first and to Open VSX second, and stops at the first step that fails. So a run can end with the version at the Marketplace only. A version number can be published only once at each registry, which leaves two ways to finish:
 
-1. Create an [Eclipse account](https://accounts.eclipse.org/user/register), entering your GitHub username in the form.
-2. Sign in at <https://open-vsx.org> with GitHub. Under **Settings > Profile**, select **Log in with Eclipse**, then read and accept the Publisher Agreement.
-3. Under **Settings > Access Tokens**, generate a token and copy it. It is shown only once. Treat it like a password and do not commit it.
-4. Create the namespace once, then publish the same `.vsix` you uploaded to the Marketplace:
+- **Start the run again** when the cause was outside the repository: a registry that was down, or a trusted publisher that was not registered yet. Choose **Re-run failed jobs** on the page of the run, or use `gh run rerun <run-id> --failed`. A registry that already has the version is passed over, and the other one gets it. The run builds the tag again with the workflow as the tag has it, so this does not help when the workflow itself is at fault.
+- **Publish by hand** otherwise. The manual fallback of each section above covers the Marketplace. Open VSX has no page for uploads, so it takes a token:
+  1. Get the file. If the Marketplace has the version, download it from there, as in step 5 of [Set up Open VSX](#set-up-open-vsx-one-time), so that both registries hold the same file. Otherwise use the file you built for the manual fallback.
+  2. Generate an access token and give it to the terminal, as in step 3 there. This time choose the namespace `cdwilson` and the extension `open-in-dinkus`, and tick **Publishing only**, so that the token can do nothing else.
+  3. Publish the file, then delete the token and run `unset OVSX_PAT`:
 
-   ```sh
-   npx ovsx create-namespace cdwilson -p <token>
-   npx ovsx publish open-in-dinkus-0.1.0.vsix -p <token>
-   ```
+     ```sh
+     npx ovsx publish open-in-dinkus-0.3.1.vsix
+     ```
 
 ## Maintenance
 
