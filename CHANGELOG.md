@@ -12,6 +12,10 @@ number, such as 0.3.0, and a release has an even one.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+Pre-release.
+
 ### Added
 
 - Setting `openInDinkus.openMethod`, which chooses how files and folders are
@@ -82,6 +86,7 @@ a folder it has opened.
 - Setting `openInDinkus.showEditorTitleButton`, which can hide the title bar
   button.
 
-[Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cdwilson/open-in-dinkus/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cdwilson/open-in-dinkus/releases/tag/v0.1.0
