@@ -22,6 +22,7 @@ A VS Code extension is a folder with a `package.json` (the *manifest*) and some 
 | `src/dinkus.ts` | Asks Dinkus to open them by running one program once: `/usr/bin/open` with the paths, Dinkus's `dinkus` command-line tool, or `/usr/bin/open` with a `dinkus:` URL for each. The `openInDinkus.openMethod` setting chooses which. |
 | `src/test/` | Automated tests. |
 | `esbuild.js` | Build script. Bundles `src/` into one file, `dist/extension.js`, which is what VS Code loads and what gets published. |
+| `release-notes.mjs` | Prints the description for a GitHub release: the section of a version in `CHANGELOG.md`. Not published. |
 | `examples/` | Markdown files for trying the extension. Not published. |
 | `.vscode/` | Makes F5 work in this repository. Not published. |
 | `.github/` | Automated checks, the release workflow, and dependency update settings. |
@@ -426,6 +427,11 @@ release/0.2     fix' --- o [v0.2.1]
 - **A fix for the release** gets its section on the release branch. Afterwards, copy the section and its link line into the file on `main`, so that the file there lists every version. Leave the `[Unreleased]` link on `main` as it is: it compares with the newest tag on `main`.
 - **The newest version comes first,** going by date. A fix that goes out as `0.2.1` after pre-release `0.3.0` is listed above it.
 - **A version that was withdrawn** stays in the file, with `[YANKED]` after its date.
+- **The description of a GitHub release** is the section of its version. `node release-notes.mjs` prints it for the version in `package.json`, followed by the link that compares the version with the one before it. It joins the wrapped lines, because GitHub starts a new line at every line break in a description. When a section is corrected after its release, bring the release into line:
+
+  ```sh
+  node release-notes.mjs 0.3.0 | gh release edit v0.3.0 --notes-file -
+  ```
 
 ### Publish a pre-release
 
@@ -445,13 +451,13 @@ A pre-release lets people try a change before everyone gets it. Everyone who has
    git push --follow-tags
    ```
 
-4. Publish a GitHub release for the tag, marked as a pre-release. This starts the publish workflow, and the mark is what makes it publish a pre-release:
+4. Publish a GitHub release for the tag, marked as a pre-release, with the section of the version in `CHANGELOG.md` as its description. This starts the publish workflow, and the mark is what makes it publish a pre-release:
 
    ```sh
-   gh release create v0.3.1 --prerelease --generate-notes
+   node release-notes.mjs | gh release create v0.3.1 --prerelease --notes-file -
    ```
 
-   On GitHub: **Releases > Draft a new release**, choose the tag, tick **Set as a pre-release**, **Publish release**.
+   On GitHub: **Releases > Draft a new release**, choose the tag, paste what `node release-notes.mjs` prints as the description, tick **Set as a pre-release**, **Publish release**.
 
 5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is even, and it runs the tests first.
 
@@ -483,13 +489,13 @@ A release goes to everyone. It is made from `main`, so everything on `main` goes
    git push --follow-tags
    ```
 
-4. Publish a GitHub release for the tag. This starts the publish workflow:
+4. Publish a GitHub release for the tag, with the section of the version in `CHANGELOG.md` as its description. This starts the publish workflow:
 
    ```sh
-   gh release create v0.4.0 --generate-notes
+   node release-notes.mjs | gh release create v0.4.0 --notes-file -
    ```
 
-   On GitHub: **Releases > Draft a new release**, choose the tag, **Publish release**.
+   On GitHub: **Releases > Draft a new release**, choose the tag, paste what `node release-notes.mjs` prints as the description, **Publish release**.
 
 5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first.
 
@@ -541,13 +547,11 @@ When the release needs a fix, `main` usually holds changes that are not ready fo
    git push --follow-tags -u origin release/0.4
    ```
 
-7. Publish a GitHub release for the tag. This starts the publish workflow:
+7. Publish a GitHub release for the tag, with the section of the version in `CHANGELOG.md` as its description. This starts the publish workflow:
 
    ```sh
-   gh release create v0.4.1 --generate-notes --notes-start-tag v0.4.0
+   node release-notes.mjs | gh release create v0.4.1 --notes-file -
    ```
-
-   `--notes-start-tag` makes the notes cover what changed since the version before it on the branch. Left to choose by itself, GitHub may start from another tag, such as that of a pre-release.
 
 8. Watch the run under the repository's **Actions** tab, or with `gh run watch`.
 9. Back on `main`, copy the section of the fix and its link line into `CHANGELOG.md`, as [The changelog](#the-changelog) describes, commit and push.
@@ -557,16 +561,16 @@ When the release needs a fix, `main` usually holds changes that are not ready fo
 
 **The first release branch, `release/0.2`,** starts at `v0.2.0`, which is older than pre-releases, the changelog format and this way of working. No fix has gone out from a release branch yet, so expect to adjust these steps the first time. On that branch:
 
-- Make it with `git switch -c release/0.2 v0.2.0`, and bring the workflows over from `main` as its first commit:
+- Make it with `git switch -c release/0.2 v0.2.0`, and bring the workflows and `release-notes.mjs` over from `main` as its first commit:
 
   ```sh
-  git checkout main -- .github/workflows
-  git commit -m "Bring the workflows up to date with main"
+  git checkout main -- .github/workflows release-notes.mjs
+  git commit -m "Bring the workflows and release-notes.mjs over from main"
   ```
 
-  The workflows of `0.2.0` do not check pushes to a release branch, and do not check that the version number suits the kind of release.
+  The workflows of `0.2.0` do not check pushes to a release branch, and do not check that the version number suits the kind of release. `0.2.0` has no `release-notes.mjs`.
 
-- `CHANGELOG.md` there is in an older form, with no `## [Unreleased]` and no links. When the copy of a fix conflicts in that file, keep the file of the branch, and write the fix up as a `## 0.2.1` section above `## 0.2.0`, in the form the file has. The copy of the section on `main` takes the form of the file there.
+- `CHANGELOG.md` there is in an older form, with no `## [Unreleased]` and no links. When the copy of a fix conflicts in that file, keep the file of the branch, and write the fix up as a `## 0.2.1` section above `## 0.2.0`, in the form the file has. `release-notes.mjs` reads that form too. The copy of the section on `main` takes the form of the file there.
 - The manual fallback there is `npm run vsix` as it was in `0.2.0`, which is fine: the README of `0.2.0` links only to `SECURITY.md` and `LICENSE`.
 
 ### Optional: publish to Open VSX
