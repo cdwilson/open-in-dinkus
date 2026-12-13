@@ -1,11 +1,12 @@
 name: CI
 
-# Checks every push and pull request: lint, type-check, tests, and a trial
-# packaging run. Nothing is published from this workflow.
+# Checks every push to main or to a release branch, and every pull request:
+# lint, type-check, tests, and a trial packaging run. Nothing is published
+# from this workflow.
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 permissions:

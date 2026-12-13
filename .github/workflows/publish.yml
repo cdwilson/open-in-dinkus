@@ -67,10 +67,11 @@ jobs:
           PRERELEASE: ${{ github.event.release.prerelease }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
+          # The links in the README point at the files of this tag, so they
+          # keep showing what this version shipped. main is ahead of every
+          # version, and a fix comes from a release branch.
           if [ "$PRERELEASE" = "true" ]; then
-            # A pre-release can come from a branch other than main, so the
-            # links in its README point at the files of this tag.
             npx vsce publish --oidc --pre-release --githubBranch "$TAG"
           else
-            npx vsce publish --oidc
+            npx vsce publish --oidc --githubBranch "$TAG"
           fi

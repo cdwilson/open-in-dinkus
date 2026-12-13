@@ -283,7 +283,7 @@ npm run vsix
 code --install-extension open-in-dinkus-0.1.0.vsix
 ```
 
-`npm run vsix` creates `open-in-dinkus-<version>.vsix` and lists the files inside it. Check that list: it should contain only `package.json`, `readme.md`, `changelog.md`, `LICENSE.txt`, `dist/extension.js`, and three files in `images/`: `icon.png`, `dinkus-light.svg` and `dinkus-dark.svg`.
+`npm run vsix` creates `open-in-dinkus-<version>.vsix` and lists the files inside it. The links in its README lead to the tag of that version on GitHub, so they work once the version is tagged and pushed. Check the list of files: it should contain only `package.json`, `readme.md`, `changelog.md`, `LICENSE.txt`, `dist/extension.js`, and three files in `images/`: `icon.png`, `dinkus-light.svg` and `dinkus-dark.svg`.
 
 Then reload VS Code (**Developer: Reload Window**) and use the extension for real work for a while. If you still have the Typora Open extension installed, both will show their own menu entries; disable it if you want to compare cleanly.
 
@@ -358,7 +358,7 @@ Publishing the first version by hand is the simplest way to confirm that the pub
 
 Do not rename `publish.yml` afterwards; the policy identifies the workflow by that file name.
 
-This setup is done for this repository: the workflow published `0.2.0` on November 16, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
+This setup is done for this repository: the workflow published release `0.2.0` on November 16, 2026, and pre-release `0.3.0` on December 12, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
 
 ### Version numbers
 
@@ -375,6 +375,33 @@ VS Code updates each person to the highest number their channel allows. People o
 
 The publish workflow holds to the convention. It refuses an odd minor number for a release and an even one for a pre-release, so forgetting to mark a GitHub release as a pre-release cannot send a pre-release to everyone.
 
+### Branches and tags
+
+All work happens on `main`, and every version with a new minor number is made from it. A fix for the release is made from a branch of its own, because `main` has moved on by then.
+
+| Version | Made from | Number | Steps |
+| --- | --- | --- | --- |
+| Pre-release | `main` | An odd minor: `0.3.0`, then `0.3.1`, `0.3.2` | [Publish a pre-release](#publish-a-pre-release) |
+| Release | `main` | The next even minor: `0.4.0` | [Publish a release](#publish-a-release) |
+| Fix for the release | A release branch: `release/0.2` for `0.2.x` | The next patch: `0.2.1` | [Publish a fix for the release](#publish-a-fix-for-the-release) |
+
+```text
+main          o [v0.2.0] --- o [v0.3.0] --- fix --- o [v0.3.1] --- o [v0.4.0] --- o [v0.5.0]
+               \
+release/0.2     fix' --- o [v0.2.1]
+```
+
+`fix` is a fix made on `main`, and `fix'` is its copy on the release branch. Each `o` is the commit that `npm version` makes for a version. The work between the versions is left out.
+
+- **`main` is ahead of the release.** It holds what has gone out only as a pre-release, and what has not gone out at all. The README that GitHub shows on the front page of the repository is the one on `main`, so it can describe things that people on the release do not have yet.
+- **A release branch is named after the release it fixes** and starts at the tag of that release: `release/0.2` starts at `v0.2.0`. Make it when the first fix is needed. Only the newest release gets fixes: once `0.4.0` is out, VS Code moves everyone to it, and `release/0.2` can be deleted.
+- **A fix goes to `main` first and is copied to the release branch,** never the other way round. `main` then has every fix, and a release branch is never merged into `main`.
+- **A tag is the lasting record of a version.** `v0.2.1` names the exact commit that was published, and the publish workflow builds from that commit. Git keeps a commit for as long as a tag or a branch leads to it, so deleting a release branch loses nothing that was published. The tags of fixes are not part of the history of `main`, and do not need to be.
+- **Never move a tag** once its version is published. A version that went wrong is followed by the next number.
+- **Tag only on `main` and on a release branch.** Larger work can sit on a branch of its own and come into `main` through a pull request, merged in any of the three ways GitHub offers. A tag on such a branch would be left behind by **Squash and merge** and **Rebase and merge**, which copy the changes into new commits.
+- **A branch runs its own copy of the workflows.** GitHub takes `ci.yml` and `publish.yml` from the commit that was pushed or tagged, not from `main`. A release branch therefore checks and publishes with the workflows its release was made with.
+- **The README of a version links to the files of its tag,** not to `main`, so its links keep showing what that version shipped. The publish workflow and the two `vsix` scripts pass `--githubBranch` for this.
+
 ### The changelog
 
 `CHANGELOG.md` follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). The tests fail when it does not.
@@ -385,28 +412,31 @@ The publish workflow holds to the convention. It refuses an odd minor number for
   ```markdown
   ## [Unreleased]
 
-  ## [0.2.1] - 2026-12-20
+  ## [0.3.1] - 2026-12-20
   ```
 
-  Then bring the links at the end of the file up to date. `[Unreleased]` compares the new tag with `HEAD`, and the new version gets a line that compares it with the version before it:
+  Then bring the links at the end of the file up to date. `[Unreleased]` compares the new tag with `HEAD`, and the new version gets a line that compares it with the version before it on the same branch:
 
   ```markdown
-  [Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.1...HEAD
-  [0.2.1]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...v0.2.1
+  [Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.1...HEAD
+  [0.3.1]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.0...v0.3.1
   ```
 
 - **A pre-release** has `Pre-release.` as the first line under its heading. The top of the file explains that an odd minor number means a pre-release.
+- **A fix for the release** gets its section on the release branch. Afterwards, copy the section and its link line into the file on `main`, so that the file there lists every version. Leave the `[Unreleased]` link on `main` as it is: it compares with the newest tag on `main`.
 - **The newest version comes first,** going by date. A fix that goes out as `0.2.1` after pre-release `0.3.0` is listed above it.
-- **A version that was withdrawn** stays in the file, with ` [YANKED]` after its date.
+- **A version that was withdrawn** stays in the file, with `[YANKED]` after its date.
 
-### Every later release
+### Publish a pre-release
 
-1. In `CHANGELOG.md`, turn `## [Unreleased]` into the section of the new version, as [The changelog](#the-changelog) describes, and commit.
-2. Bump the version. This updates `package.json`, commits, and creates a matching `v…` tag. For new features, give the number yourself: `npm version minor` would give an odd minor number, which is for pre-releases.
+A pre-release lets people try a change before everyone gets it. Everyone who has not asked for pre-releases stays on the latest release.
+
+1. On `main`, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the new version, with `Pre-release.` as the first line under the heading, as [The changelog](#the-changelog) describes, and commit.
+2. Bump the version. This updates `package.json`, commits, and creates a matching `v…` tag.
 
    ```sh
-   npm version patch   # 0.2.0 -> 0.2.1, for fixes
-   npm version 0.4.0   # for new features: the next even minor number
+   npm version patch   # 0.3.0 -> 0.3.1, for the next pre-release in a run
+   npm version 0.5.0   # the first pre-release after release 0.4.0: the next odd minor number
    ```
 
 3. Push the commit and the tag, and wait for the CI check on GitHub to pass:
@@ -415,91 +445,129 @@ The publish workflow holds to the convention. It refuses an odd minor number for
    git push --follow-tags
    ```
 
-4. Publish a GitHub release for that tag. This starts the publish workflow:
+4. Publish a GitHub release for the tag, marked as a pre-release. This starts the publish workflow, and the mark is what makes it publish a pre-release:
 
    ```sh
-   gh release create v0.2.1 --generate-notes
-   ```
-
-   You can also do this on GitHub: **Releases > Draft a new release**, choose the tag, **Publish release**.
-
-5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first.
-
-A version number can be published only once. If a release goes wrong, fix the problem and release the next patch version.
-
-**Manual fallback.** Run `npm run vsix`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`.
-
-### Pre-releases
-
-A pre-release lets people try a change before everyone gets it. Everyone who has not asked for pre-releases stays on the latest release.
-
-#### Publish a pre-release
-
-A pre-release can be made from any branch: nothing has to be merged into `main` first. The steps are those of [Every later release](#every-later-release), with an odd minor number and a GitHub release that is marked as a pre-release.
-
-1. On the branch, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the new version, with `Pre-release.` as the first line under the heading, as [The changelog](#the-changelog) describes, and commit.
-2. Bump the version:
-
-   ```sh
-   npm version 0.3.0   # the first pre-release after release 0.2.x: the next odd minor number
-   npm version patch   # 0.3.0 -> 0.3.1, for each pre-release after that
-   ```
-
-3. Push the branch and the tag:
-
-   ```sh
-   git push --follow-tags -u origin <branch>
-   ```
-
-   The CI check runs only for `main` and for pull requests, so open a pull request for the branch if you want it. The publish workflow runs the tests itself in any case.
-
-4. Publish a GitHub release for the tag, marked as a pre-release. The mark is what makes the workflow publish a pre-release:
-
-   ```sh
-   gh release create v0.3.0 --prerelease --generate-notes
+   gh release create v0.3.1 --prerelease --generate-notes
    ```
 
    On GitHub: **Releases > Draft a new release**, choose the tag, tick **Set as a pre-release**, **Publish release**.
 
-5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the minor number is even.
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is even, and it runs the tests first.
 
 6. When the Marketplace has verified the upload, check both channels:
 
    - [ ] In a VS Code that has the extension installed, its page in the Extensions view should still show the release version, with a **Switch to Pre-Release Version** button.
    - [ ] After choosing that button, the page should show the pre-release version, and what the pre-release adds should be there. To install it from a terminal instead: `code --install-extension cdwilson.open-in-dinkus --pre-release`.
 
-Three things to know:
+**Nobody is told about a pre-release.** VS Code does not announce it. People on the release keep their version, and the only sign of the pre-release is the **Switch to Pre-Release Version** button on the extension's page. If you want people to try it, tell them yourself, for example in the GitHub issue that asked for the change, and say how to switch.
 
-- **The workflow that runs is the copy of `publish.yml` in the tagged commit.** A branch whose `publish.yml` has no step named *Check the version number suits the kind of release* would publish to everyone. Merge `main` into such a branch first, or bring that file over.
-- **Links in the README of a pre-release** point at the files of its tag on GitHub, not at `main`, because the branch may differ from `main`. The workflow passes `--githubBranch` for this.
-- **Nobody is told.** The README that people on the release see does not mention the pre-release, so say where you want testers to find it, for example in a GitHub issue.
+A version number can be published only once. If a pre-release goes wrong, fix the problem on `main` and publish the next one.
 
-**Manual fallback.** Push the tag, run `npm run vsix:pre-release` in place of `npm run vsix`, and upload the file in the same way as a release. The pre-release mark is inside the `.vsix`, so the upload itself is no different. Then check both channels as in step 6.
+**Manual fallback.** Push the tag, run `npm run vsix:pre-release`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`. The pre-release mark is inside the file, so the upload is the same as for a release. Then check both channels as in step 6.
 
-#### Fix the release while a pre-release is out
+### Publish a release
 
-Release the fix from `main` as usual, for example as `0.2.1`. People on the pre-release do not get it, because their `0.3.x` is the higher number. So merge `main` into the pre-release branch, keep the branch's version number where `package.json` conflicts, keep the sections of both versions where `CHANGELOG.md` conflicts, and publish the next pre-release.
+A release goes to everyone. It is made from `main`, so everything on `main` goes out with it, including what is still marked as experimental.
 
-#### Turn a pre-release into a release
-
-This differs from an ordinary release in the first three steps.
-
-1. Merge the branch into `main` through a pull request, so that the CI check runs on the result.
-2. On `main`, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the release, as [The changelog](#the-changelog) describes, and commit. As the first line under its heading, say that it brings the changes of the pre-releases below it to everyone: people on the release have not seen those sections. The section itself lists what changed since the last pre-release.
-3. Bump to the next even minor number, never to the number of the pre-release:
+1. On `main`, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the release, as [The changelog](#the-changelog) describes, and commit. If there were pre-releases since the last release, say as the first line under the heading that it brings the changes of the pre-releases below it to everyone: people on the release have not seen those sections. The section itself lists what changed since the last pre-release.
+2. Bump to the next even minor number. Give the number yourself: `npm version minor` would give an odd one, and the number of a pre-release cannot be used again.
 
    ```sh
-   npm version 0.4.0   # after pre-releases 0.3.x
+   npm version 0.4.0   # after release 0.2.x and pre-releases 0.3.x
    ```
 
-4. Push and publish as in steps 3 to 5 of [Every later release](#every-later-release), without `--prerelease`:
+3. Push the commit and the tag, and wait for the CI check on GitHub to pass:
 
    ```sh
    git push --follow-tags
+   ```
+
+4. Publish a GitHub release for the tag. This starts the publish workflow:
+
+   ```sh
    gh release create v0.4.0 --generate-notes
    ```
 
-VS Code then updates the people on the pre-release to `0.4.0` too, because it is the higher number. They have nothing to do. The next pre-release is `0.5.0`.
+   On GitHub: **Releases > Draft a new release**, choose the tag, **Publish release**.
+
+5. Watch the run under the repository's **Actions** tab, or with `gh run watch`. The workflow refuses to publish if the release tag and the `package.json` version differ, or if the minor number is odd, and it runs the tests first.
+
+6. Delete the branch of the release before it, if there is one. VS Code updates everyone to the new release, the people on a pre-release too, because it is the higher number. So the older release gets no more fixes.
+
+   ```sh
+   git push origin --delete release/0.2
+   git branch -D release/0.2
+   ```
+
+   `-D` is needed because the branch was never merged. Its tags keep its commits.
+
+The next pre-release is then `0.5.0`.
+
+A version number can be published only once. If a release goes wrong, [publish a fix](#publish-a-fix-for-the-release) as the next patch version.
+
+**Manual fallback.** Push the tag, run `npm run vsix`, go to the publisher page, open the **…** menu next to the extension, choose **Update**, and upload the new `.vsix`.
+
+### Publish a fix for the release
+
+When the release needs a fix, `main` usually holds changes that are not ready for everyone. So the fix goes out from a release branch, as the next patch number of the release. For a fix to `0.2.x`, read the note on `release/0.2` at the end of this section first.
+
+1. Make the fix on `main`, like any change, with its line under `## [Unreleased]` in `CHANGELOG.md`, and push. If the code in question is no longer on `main`, leave this step out and make the fix on the release branch in step 3.
+2. Switch to the release branch. The first fix for a release makes the branch, from the tag of the release:
+
+   ```sh
+   git switch -c release/0.4 v0.4.0   # the first fix for 0.4.x
+   git switch release/0.4             # every fix after that
+   ```
+
+3. Copy the fix from `main`, giving the commit that `git log --oneline main` shows for it:
+
+   ```sh
+   git cherry-pick -x <commit>
+   ```
+
+   `-x` adds a line to the commit message that says which commit it was copied from. If `CHANGELOG.md` conflicts, settle it so that the file on the branch gains only the line for the fix, under `## [Unreleased]`.
+
+4. Turn `## [Unreleased]` in `CHANGELOG.md` into the section of the new version, as [The changelog](#the-changelog) describes, and commit.
+5. Bump the version:
+
+   ```sh
+   npm version patch   # 0.4.0 -> 0.4.1
+   ```
+
+6. Push the branch and the tag, and wait for the CI check on GitHub to pass:
+
+   ```sh
+   git push --follow-tags -u origin release/0.4
+   ```
+
+7. Publish a GitHub release for the tag. This starts the publish workflow:
+
+   ```sh
+   gh release create v0.4.1 --generate-notes --notes-start-tag v0.4.0
+   ```
+
+   `--notes-start-tag` makes the notes cover what changed since the version before it on the branch. Left to choose by itself, GitHub may start from another tag, such as that of a pre-release.
+
+8. Watch the run under the repository's **Actions** tab, or with `gh run watch`.
+9. Back on `main`, copy the section of the fix and its link line into `CHANGELOG.md`, as [The changelog](#the-changelog) describes, commit and push.
+10. If a pre-release with a higher number is out, [publish the next pre-release](#publish-a-pre-release). The people on it do not get the fix otherwise, because their `0.5.x` is the higher number.
+
+**Manual fallback.** On the release branch, push the tag, run `npm run vsix`, and upload the file as for a release.
+
+**The first release branch, `release/0.2`,** starts at `v0.2.0`, which is older than pre-releases, the changelog format and this way of working. No fix has gone out from a release branch yet, so expect to adjust these steps the first time. On that branch:
+
+- Make it with `git switch -c release/0.2 v0.2.0`, and bring the workflows over from `main` as its first commit:
+
+  ```sh
+  git checkout main -- .github/workflows
+  git commit -m "Bring the workflows up to date with main"
+  ```
+
+  The workflows of `0.2.0` do not check pushes to a release branch, and do not check that the version number suits the kind of release.
+
+- `CHANGELOG.md` there is in an older form, with no `## [Unreleased]` and no links. When the copy of a fix conflicts in that file, keep the file of the branch, and write the fix up as a `## 0.2.1` section above `## 0.2.0`, in the form the file has. The copy of the section on `main` takes the form of the file there.
+- The manual fallback there is `npm run vsix` as it was in `0.2.0`, which is fine: the README of `0.2.0` links only to `SECURITY.md` and `LICENSE`.
 
 ### Optional: publish to Open VSX
 

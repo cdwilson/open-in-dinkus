@@ -172,7 +172,7 @@
     "pretest": "npm run compile-tests && npm run compile",
     "test": "vscode-test",
     "test:dinkus": "OPEN_IN_DINKUS_E2E=1 npm test",
-    "vsix": "vsce package",
+    "vsix": "vsce package --githubBranch v$npm_package_version",
     "vsix:pre-release": "vsce package --pre-release --githubBranch v$npm_package_version"
   },
   "devDependencies": {
