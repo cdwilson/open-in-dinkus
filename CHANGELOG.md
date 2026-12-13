@@ -1,10 +1,20 @@
 # Changelog
 
-All notable changes to the Open in Dinkus extension are listed here.
+All notable changes to the Open in Dinkus extension are documented in this
+file.
 
-## 0.3.0 (pre-release)
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions are numbered as in
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html), with one
+difference: the Visual Studio Marketplace does not accept pre-release
+suffixes such as `-beta.1`, so a pre-release is a version with an odd minor
+number, such as 0.3.0, and a release has an even one.
 
-- New setting `openInDinkus.openMethod` chooses how files and folders are
+## [Unreleased]
+
+### Added
+
+- Setting `openInDinkus.openMethod`, which chooses how files and folders are
   handed to Dinkus:
   - **Open with paths** (`paths`) is the default and is what the extension
     did until now.
@@ -12,48 +22,66 @@ All notable changes to the Open in Dinkus extension are listed here.
     tool that comes inside Dinkus 1.15 and later.
   - **Open with URL** (`url`, experimental) sends Dinkus a `dinkus:` link for
     each file and folder. Needs Dinkus 1.15 or later.
-- With the two experimental methods, a file that is showing in an editor opens
-  at the line the cursor is on (`openInDinkus.openAtCursorLine`, on by
-  default), and the new setting `openInDinkus.openInReadMode` opens files in
-  Dinkus's Read mode.
-- Each experimental method depends on how Dinkus behaves. With the CLI, the
+
+  Each experimental method depends on how Dinkus behaves. With the CLI, the
   line is lost when Dinkus has to be started first. With URLs, Dinkus asks
   for permission for a file or folder it has never opened. "Ways of opening"
   in the README lists what to expect from each.
-- The three settings named above carry the **Experimental** badge in the
-  Settings editor.
-- Fixed: **Open in Dinkus** could be missing from the Explorer menu in two
-  cases where VS Code loses track of the item that was right-clicked. Its own
+- Setting `openInDinkus.openAtCursorLine`, on by default. With the two
+  experimental methods, a file that is showing in an editor opens at the line
+  the cursor is on.
+- Setting `openInDinkus.openInReadMode`. With the two experimental methods,
+  it opens files in Dinkus's Read mode.
+- **Experimental** badge in the Settings editor on the three settings above.
+
+### Changed
+
+- In the Explorer, `.md` files that VS Code gives another language, such as
+  `SKILL.md`, now get **Open in Dinkus** too.
+
+### Fixed
+
+- **Open in Dinkus** could be missing from the Explorer menu in two cases
+  where VS Code loses track of the item that was right-clicked. Its own
   entries, such as **Reveal in Finder**, go missing the same way.
   - With the **Open Editors** section showing and no file open, a right-click
     on the empty area below the files did not offer it.
   - After a window reload, the Markdown file that was selected in the
     Explorer did not offer it until the file was opened or another item was
     clicked.
-- In the Explorer, `.md` files that VS Code gives another language, such as
-  `SKILL.md`, now get **Open in Dinkus** too.
 
-## 0.2.0
+## [0.2.0] - 2026-11-16
 
-- **Open in Dinkus** now appears for folders in the Explorer context menu and
-  opens the folder in Dinkus as a root folder.
+### Added
+
+- **Open in Dinkus** for folders in the Explorer context menu. It opens the
+  folder in Dinkus as a root folder.
 - A selection that mixes folders and files opens its folders and its Markdown
   files.
+
+### Changed
+
 - The Explorer entry for Markdown files has moved from the top of the first
   section of the context menu to the end of it, below **Open in Integrated
   Terminal**, so it is in the same place for files and folders.
 
-## 0.1.0
+## [0.1.0] - 2026-11-15
 
-Initial release.
+Initial release. Known limitation: pictures whose path starts with a slash
+(`/images/chart.png`) are not shown, because Dinkus only resolves them inside
+a folder it has opened.
+
+### Added
 
 - **Open in Dinkus** command for Markdown files, available from the Explorer
   context menu, the editor context menu, the editor tab context menu, a button
   in the editor title bar, and the Command Palette.
-- Opens every Markdown file in an Explorer multi-selection.
-- Saves unsaved changes before opening, so Dinkus shows the current text
-  (`openInDinkus.saveBeforeOpening`).
-- The title bar button can be hidden (`openInDinkus.showEditorTitleButton`).
+- Opening every Markdown file in an Explorer multi-selection.
+- Setting `openInDinkus.saveBeforeOpening`, which saves unsaved changes before
+  opening, so Dinkus shows the current text.
+- Setting `openInDinkus.showEditorTitleButton`, which can hide the title bar
+  button.
 
-Known limitation: pictures whose path starts with a slash (`/images/chart.png`)
-are not shown, because Dinkus only resolves them inside a folder it has opened.
+[Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/cdwilson/open-in-dinkus/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/cdwilson/open-in-dinkus/releases/tag/v0.1.0

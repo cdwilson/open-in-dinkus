@@ -375,9 +375,33 @@ VS Code updates each person to the highest number their channel allows. People o
 
 The publish workflow holds to the convention. It refuses an odd minor number for a release and an even one for a pre-release, so forgetting to mark a GitHub release as a pre-release cannot send a pre-release to everyone.
 
+### The changelog
+
+`CHANGELOG.md` follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). The tests fail when it does not.
+
+- **While working,** add each change that a person using the extension would notice to `## [Unreleased]` at the top of the file. Put it under one of `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security`, and write it for that person, not as a commit message.
+- **At a release or a pre-release,** turn `## [Unreleased]` into the heading of the version, with the date of the day it is tagged, and put a new, empty `## [Unreleased]` above it:
+
+  ```markdown
+  ## [Unreleased]
+
+  ## [0.2.1] - 2026-12-20
+  ```
+
+  Then bring the links at the end of the file up to date. `[Unreleased]` compares the new tag with `HEAD`, and the new version gets a line that compares it with the version before it:
+
+  ```markdown
+  [Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.1...HEAD
+  [0.2.1]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...v0.2.1
+  ```
+
+- **A pre-release** has `Pre-release.` as the first line under its heading. The top of the file explains that an odd minor number means a pre-release.
+- **The newest version comes first,** going by date. A fix that goes out as `0.2.1` after pre-release `0.3.0` is listed above it.
+- **A version that was withdrawn** stays in the file, with ` [YANKED]` after its date.
+
 ### Every later release
 
-1. Describe the changes in `CHANGELOG.md` under a new version heading and commit.
+1. In `CHANGELOG.md`, turn `## [Unreleased]` into the section of the new version, as [The changelog](#the-changelog) describes, and commit.
 2. Bump the version. This updates `package.json`, commits, and creates a matching `v…` tag. For new features, give the number yourself: `npm version minor` would give an odd minor number, which is for pre-releases.
 
    ```sh
@@ -413,7 +437,7 @@ A pre-release lets people try a change before everyone gets it. Everyone who has
 
 A pre-release can be made from any branch: nothing has to be merged into `main` first. The steps are those of [Every later release](#every-later-release), with an odd minor number and a GitHub release that is marked as a pre-release.
 
-1. On the branch, describe the changes in `CHANGELOG.md` under a heading that says what it is, such as `## 0.3.0 (pre-release)`, and commit.
+1. On the branch, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the new version, with `Pre-release.` as the first line under the heading, as [The changelog](#the-changelog) describes, and commit.
 2. Bump the version:
 
    ```sh
@@ -454,14 +478,14 @@ Three things to know:
 
 #### Fix the release while a pre-release is out
 
-Release the fix from `main` as usual, for example as `0.2.1`. People on the pre-release do not get it, because their `0.3.x` is the higher number. So merge `main` into the pre-release branch, keep the branch's version number where `package.json` conflicts, and publish the next pre-release.
+Release the fix from `main` as usual, for example as `0.2.1`. People on the pre-release do not get it, because their `0.3.x` is the higher number. So merge `main` into the pre-release branch, keep the branch's version number where `package.json` conflicts, keep the sections of both versions where `CHANGELOG.md` conflicts, and publish the next pre-release.
 
 #### Turn a pre-release into a release
 
 This differs from an ordinary release in the first three steps.
 
 1. Merge the branch into `main` through a pull request, so that the CI check runs on the result.
-2. On `main`, add a heading for the release to `CHANGELOG.md`, above the pre-release headings, and commit. People on the release read the list from there down, so the pre-release entries below it tell them what is new. Under the new heading, say that it brings the pre-release to everyone, and list what changed since the last pre-release.
+2. On `main`, turn `## [Unreleased]` in `CHANGELOG.md` into the section of the release, as [The changelog](#the-changelog) describes, and commit. As the first line under its heading, say that it brings the changes of the pre-releases below it to everyone: people on the release have not seen those sections. The section itself lists what changed since the last pre-release.
 3. Bump to the next even minor number, never to the number of the pre-release:
 
    ```sh
