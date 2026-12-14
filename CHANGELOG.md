@@ -12,6 +12,16 @@ number, such as 0.3.0, and a release has an even one.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+Pre-release.
+
+Nothing in the extension has changed: this version works exactly as 0.3.0
+does. It was published to test the release process, which now sends each
+version to [Open VSX](https://open-vsx.org/extension/cdwilson/open-in-dinkus)
+as well as to the Visual Studio Marketplace. Open VSX is where editors such
+as Cursor, Windsurf and VSCodium get their extensions.
+
 ## [0.3.0] - 2026-12-12
 
 Pre-release.
@@ -86,7 +96,8 @@ a folder it has opened.
 - Setting `openInDinkus.showEditorTitleButton`, which can hide the title bar
   button.
 
-[Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/cdwilson/open-in-dinkus/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/cdwilson/open-in-dinkus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cdwilson/open-in-dinkus/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cdwilson/open-in-dinkus/releases/tag/v0.1.0
