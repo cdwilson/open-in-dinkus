@@ -61,7 +61,7 @@ What the three have in common, and where they differ:
 - **Read mode** is passed when `openInDinkus.openInReadMode` is on: as `&read=1` in every URL, or as `--read` to the tool. `paths` cannot carry it.
 - **Success means handed over.** `open` and the tool return as soon as macOS has passed the request on. The extension cannot see whether Dinkus opens the file, asks about it, or drops it, so the command reports success in all three cases.
 
-Everything below was tried against Dinkus 1.16.0 (27) on macOS 27.2.1, on 11 and 12 December 2026. A count such as "3 of 3" says how often something happened in that many tries. Run through it again when Dinkus changes.
+Everything below was tried against Dinkus 1.16.0 (27) on macOS 27.2.1. A count such as "3 of 3" says how often something happened in that many tries. Run through it again when Dinkus changes.
 
 #### Open with paths
 
@@ -361,13 +361,13 @@ Publishing the first version by hand is the simplest way to confirm that the pub
 
 Do not rename `publish.yml` afterwards; the Marketplace policy and the Open VSX registration both identify the workflow by that file name.
 
-This setup is done for this repository: the workflow published release `0.2.0` to the Marketplace on November 16, 2026, and pre-release `0.3.0` on December 12, 2026. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
+This setup is done for this repository: the workflow published release `0.2.0` and pre-release `0.3.0` to the Marketplace. The steps stay here in case the policy has to be made again, for example after the repository is renamed. If a run fails, the manual upload below still works. Microsoft's documentation does not say whether a brand-new extension can be created through Trusted Publishing, which is why the first release is done by hand.
 
 ### Set up Open VSX (one time)
 
 Open VSX has its own [Trusted Publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing), but it cannot be the first thing you set up. A trusted publisher is registered for an extension that already has a version on Open VSX, and only an owner of its namespace can register one. So the first versions go up by hand with an access token, and the token is deleted once the workflow can publish.
 
-**This setup is not done yet for this repository.** Until step 7 is done, the **Publish to Open VSX** step of the workflow fails, after the Marketplace has the version. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to finish such a run.
+This setup is done for this repository: `0.2.0` and `0.3.0` went up by hand, and the workflow published pre-release `0.3.1` to Open VSX with Trusted Publishing. The steps stay here in case the registration has to be made again, for example after the repository is renamed. While the registration of step 7 is missing, the **Publish to Open VSX** step of the workflow fails, after the Marketplace has the version. [When the publish workflow fails](#when-the-publish-workflow-fails) says how to finish such a run.
 
 1. Create an [Eclipse account](https://accounts.eclipse.org/user/register), entering your GitHub username in the form.
 2. Sign in at <https://open-vsx.org> with GitHub. Under **Settings > Profile**, select **Log in with Eclipse**, then read and accept the Publisher Agreement.
@@ -389,7 +389,7 @@ Open VSX has its own [Trusted Publishing](https://github.com/eclipse-openvsx/ope
 
    Spell it exactly as `publisher` in `package.json`, capitals included. Trusted Publishing compares the two letter for letter.
 
-5. Publish the versions that people can install today: the release, and the pre-release if its number is higher. In December 2026 those are `0.2.0` and `0.3.0`. Take each file from the Marketplace, so that Open VSX gets exactly the file the Marketplace has:
+5. Publish the versions that people can install today: the release, and the pre-release if its number is higher. When this was set up, those were `0.2.0` and `0.3.0`. Take each file from the Marketplace, so that Open VSX gets exactly the file the Marketplace has:
 
    ```sh
    for version in 0.2.0 0.3.0; do
