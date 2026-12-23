@@ -3,9 +3,11 @@ import {
 	canPassLine,
 	launchDinkus,
 	OPEN_METHODS,
+	OPEN_MODES,
 	type DinkusTarget,
 	type LaunchFailure,
 	type OpenMethod,
+	type OpenMode,
 } from './dinkus';
 import { cursorLine, findSelectedFolders, partitionTargets, resolveTargets } from './targets';
 
@@ -84,8 +86,10 @@ async function openInDinkus(log: vscode.LogOutputChannel, clicked: unknown, sele
 	}
 
 	const method = openMethod(settings);
-	// Paths alone cannot carry a line or a mode, so those two settings need one of the other methods.
-	const readMode = method !== 'paths' && settings.get<boolean>('openInReadMode', false);
+	// Paths alone cannot carry a line, a mode or a window to open in, so those
+	// three settings need one of the other methods.
+	const mode = method === 'paths' ? 'unchanged' : openMode(settings);
+	const tab = method !== 'paths' && settings.get<boolean>('openInFolderWindow', false);
 	const atCursorLine = settings.get<boolean>('openAtCursorLine', true) && canPassLine(method, local.length);
 	// The active editor first, in case a file is showing in more than one.
 	const editors = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors];
@@ -93,10 +97,9 @@ async function openInDinkus(log: vscode.LogOutputChannel, clicked: unknown, sele
 		path: uri.fsPath,
 		line: atCursorLine ? cursorLine(uri, editors) : undefined,
 	}));
-	log.info(
-		`Opening in Dinkus (${METHOD_NAMES[method]}${readMode ? ', Read mode' : ''}): ${toOpen.map(describeTarget).join(', ')}`,
-	);
-	const result = await launchDinkus(toOpen, { method, readMode });
+	const how = [METHOD_NAMES[method], MODE_NAMES[mode], tab ? "in the folder's window" : ''].filter(Boolean);
+	log.info(`Opening in Dinkus (${how.join(', ')}): ${toOpen.map(describeTarget).join(', ')}`);
+	const result = await launchDinkus(toOpen, { method, mode, tab });
 	if (result.ok) {
 		return true;
 	}
@@ -138,10 +141,23 @@ const METHOD_NAMES: Record<OpenMethod, string> = {
 	url: 'open with URL',
 };
 
+/** The names the log gives the modes. Nothing for no mode. */
+const MODE_NAMES: Record<OpenMode, string> = {
+	unchanged: '',
+	read: 'Read mode',
+	watch: 'Watch mode',
+};
+
 /** The method chosen in the settings. Anything else that got into the settings file means the default. */
 function openMethod(settings: vscode.WorkspaceConfiguration): OpenMethod {
 	const chosen = settings.get<string>('openMethod');
 	return OPEN_METHODS.find((method) => method === chosen) ?? 'paths';
+}
+
+/** The mode chosen in the settings. Anything else that got into the settings file means none. */
+function openMode(settings: vscode.WorkspaceConfiguration): OpenMode {
+	const chosen = settings.get<string>('openMode');
+	return OPEN_MODES.find((mode) => mode === chosen) ?? 'unchanged';
 }
 
 function describeTarget(target: DinkusTarget): string {

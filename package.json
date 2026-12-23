@@ -128,16 +128,16 @@
             "Open with URL (experimental)"
           ],
           "markdownEnumDescriptions": [
-            "Hands the files and folders to Dinkus through macOS, like a double-click in the Finder. Dinkus does not ask for permission. A file cannot be opened at a line or in Read mode this way.",
-            "Runs the `dinkus` command-line tool that comes inside Dinkus 1.15 and later. Dinkus does not ask for permission. When Dinkus has to be started first, the file opens, but not at the cursor line.",
-            "Sends Dinkus a `dinkus:` link for each file and folder. Needs Dinkus 1.15 or later. Dinkus asks for permission the first time it is given a file or folder this way, and when several are new it asks about the first only."
+            "Hands the files and folders to Dinkus through macOS, like a double-click in the Finder. Dinkus does not ask for permission. The cursor line, a mode and the folder's window cannot be passed this way.",
+            "Runs the `dinkus` command-line tool that comes inside the Dinkus app. Needs Dinkus 1.18 or later. Dinkus does not ask for permission. The cursor line is passed when one file is opened, and not when several are.",
+            "Sends Dinkus a `dinkus:` link for each file and folder. Needs Dinkus 1.18 or later. Dinkus asks for permission for a file or folder that is not among the 20 it opened most recently, and when several need it, it asks about the first only."
           ],
           "default": "paths",
           "order": 3,
           "tags": [
             "experimental"
           ],
-          "markdownDescription": "How files and folders are handed to Dinkus. The two experimental methods can open a file at the cursor line and in Read mode. Each depends on how Dinkus behaves: the extension's README lists what to expect from each."
+          "markdownDescription": "How files and folders are handed to Dinkus. The two experimental methods can open a file at the cursor line, in Read or Watch mode, and as a tab in its folder's window. Each depends on how Dinkus behaves: the extension's README lists what to expect from each."
         },
         "openInDinkus.openAtCursorLine": {
           "type": "boolean",
@@ -148,14 +148,38 @@
           ],
           "markdownDescription": "Open a file in Dinkus at the line the cursor is on in VS Code. This applies to a file that is showing in an editor. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**."
         },
-        "openInDinkus.openInReadMode": {
-          "type": "boolean",
-          "default": false,
+        "openInDinkus.openMode": {
+          "type": "string",
+          "enum": [
+            "unchanged",
+            "read",
+            "watch"
+          ],
+          "enumItemLabels": [
+            "Leave unchanged",
+            "Read mode",
+            "Watch mode"
+          ],
+          "markdownEnumDescriptions": [
+            "Asks for no mode. A new Dinkus window starts in the mode chosen in Dinkus under **Settings > General > Open in**, and a window that is open already stays as it is.",
+            "Switches the Dinkus window to Read mode.",
+            "Switches the Dinkus window to Watch mode, in which a document follows the file on disk and cannot be edited."
+          ],
+          "default": "unchanged",
           "order": 5,
           "tags": [
             "experimental"
           ],
-          "markdownDescription": "Switch Dinkus to Read mode when opening a file. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**. Read mode also applies to the other documents in that Dinkus window, and turning this setting off does not switch Dinkus back to Edit mode: use the **Edit | Read** switch in its title bar."
+          "markdownDescription": "The mode Dinkus is asked to switch to when opening a file or folder. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**. The mode also applies to the other documents in that Dinkus window. No value here switches Dinkus back to Edit mode: use the **Edit | Read | Watch** switch in its title bar."
+        },
+        "openInDinkus.openInFolderWindow": {
+          "type": "boolean",
+          "default": false,
+          "order": 6,
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "Open a file as a tab in the Dinkus window of its folder, where pictures whose path starts with a slash show. It works when the folder is open in Dinkus as its only window: the extension's README says what Dinkus does otherwise. It needs `#openInDinkus.openMethod#` to be **Open with CLI** or **Open with URL**."
         }
       }
     }

@@ -12,6 +12,32 @@ number, such as 0.3.0, and a release has an even one.
 
 ## [Unreleased]
 
+### Added
+
+- Setting `openInDinkus.openMode` (experimental). With the two experimental
+  methods, it opens files and folders in Dinkus's **Read mode** or in its
+  **Watch mode**, which is new in Dinkus 1.18: a document in Watch mode
+  follows the file on disk and cannot be edited. The default, **Leave
+  unchanged**, asks for no mode.
+- Setting `openInDinkus.openInFolderWindow` (experimental). With the two
+  experimental methods, a file opens as a tab in the Dinkus window of its
+  folder, where pictures whose path starts with a slash show. It works when
+  the folder is open in Dinkus as its only window.
+
+### Changed
+
+- **Open with CLI** and **Open with URL** now need Dinkus 1.18 or later, and
+  the README describes what that version does. Dinkus 1.18 fixed two of their
+  limits: with the CLI, a file now opens at the cursor line when Dinkus has
+  to be started first, and in Read mode the line no longer arrives one
+  request late. "Ways of opening" in the README lists the limits that are
+  left, and what a folder that is open in Dinkus changes.
+
+### Removed
+
+- Setting `openInDinkus.openInReadMode`. Set `openInDinkus.openMode` to
+  `read` in its place. The old setting is no longer read.
+
 ## [0.3.1] - 2026-12-13
 
 Pre-release.
