@@ -205,19 +205,17 @@
     "@types/node": "20.x",
     "@types/vscode": "1.90.0",
     "@vscode/test-cli": "^0.0.16",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "ovsx": "^1.5.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "overrides": {
-    "diff": "^8.0.4",
     "glob": "^14.0.6",
-    "minimatch": "^11.0.10",
-    "serialize-javascript": "^7.1.4"
+    "minimatch": "^11.0.10"
   },
   "allowScripts": {
     "esbuild": false,
