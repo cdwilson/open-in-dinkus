@@ -240,7 +240,7 @@ Two things are still missing in Dinkus: access to a folder that is not open, and
 
 ## One-time setup
 
-1. Install [Node.js](https://nodejs.org/) 22 or later.
+1. Install [Node.js](https://nodejs.org/) 24.5 or later. The tool that runs the tests inside VS Code, `@vscode/test-electron`, needs it.
 2. Install the build tools:
 
    ```sh
@@ -718,7 +718,7 @@ The workflow publishes to the Marketplace first and to Open VSX second, and stop
 - **Minimum VS Code version.** `engines.vscode` in `package.json` is the oldest VS Code the extension supports. The `@types/vscode` version must be the same and never higher, so that code cannot use features missing from that version. Raise both together. Pre-releases need it to be 1.63 or later.
 - **The Experimental badge.** `"tags": ["experimental"]` on a setting in `package.json` puts the **Experimental** badge next to its name in the Settings editor. `openInDinkus.openMethod`, `openInDinkus.openAtCursorLine`, `openInDinkus.openMode` and `openInDinkus.openInFolderWindow` have it. VS Code shows the badge from version 1.95; older versions show the setting without it. When the methods stop being experimental, remove the tags and the word `(experimental)` from `enumItemLabels` together. The tests check both.
 - **Install scripts.** `allowScripts` in `package.json` stops two build tools from running scripts during `npm install`. Both work without them. If a future tool needs its install script, npm prints a notice; review it with `npm install-scripts ls` before approving.
-- **`overrides` in `package.json`.** These force patched versions of four packages used internally by the test and lint tools. When `npm audit` reports nothing without an entry, the entry can be removed.
+- **`overrides` in `package.json`.** These force patched versions of two packages, `glob` and `minimatch`, used internally by the test and lint tools. When `npm audit` reports nothing without an entry, the entry can be removed.
 - **The icons.** Both come from the Dinkus logo at <https://dinkus.textualize.io/assets/img/dinkus.webp>, which belongs to Textualize.
   - `images/icon.png` is the Marketplace icon: the logo scaled to 256 pixels. The Marketplace does not accept SVG icons.
   - `images/dinkus-light.svg` and `images/dinkus-dark.svg` are the title bar button: the logo's outline in one colour, the same silhouette the Dinkus website uses as a section separator. VS Code picks the file that matches the colour theme. The two files differ only in fill colour (`#424242` for light themes, `#C5C5C5` for dark), which are the greys VS Code uses for its own toolbar icons.
