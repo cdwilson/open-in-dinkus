@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { realpath } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 
 /** Bundle identifier of the Dinkus app from the Mac App Store. */
@@ -14,8 +14,8 @@ const OPEN_BINARY = '/usr/bin/open';
 /**
  * The `dinkus` command-line tool, a shell script that comes inside Dinkus 1.15
  * and later. The Mac App Store installs Dinkus in the Applications folder.
- * Dinkus > Install Command Line Tool… only links this file into /usr/local/bin,
- * so it does not have to be installed to be run from here.
+ * Dinkus > Advanced > Install Command Line Tool… only links this file into
+ * /usr/local/bin, so it does not have to be installed to be run from here.
  */
 export const DINKUS_CLI = '/Applications/Dinkus.app/Contents/Resources/bin/dinkus';
 
@@ -33,6 +33,15 @@ export type OpenMethod = 'paths' | 'cli' | 'url';
 
 export const OPEN_METHODS: readonly OpenMethod[] = ['paths', 'cli', 'url'];
 
+/**
+ * The modes Dinkus can be asked to switch to, and `unchanged` for none. There
+ * is no `edit`: nothing that can be sent switches a Dinkus window back to Edit
+ * mode. Watch mode needs Dinkus 1.18.
+ */
+export type OpenMode = 'unchanged' | 'read' | 'watch';
+
+export const OPEN_MODES: readonly OpenMode[] = ['unchanged', 'read', 'watch'];
+
 /** Environment variables the programs are allowed to inherit from VS Code. */
 const ENV_ALLOWLIST = ['HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', '__CF_USER_TEXT_ENCODING'];
 
@@ -42,13 +51,21 @@ export interface DinkusTarget {
 	path: string;
 	/** For a file: the line to put the caret on, counted from 1. */
 	line?: number;
+	/** Whether it is a folder. `launchDinkus` finds this out for the methods that need to know. */
+	folder?: boolean;
 }
 
 export interface OpenOptions {
 	/** How to hand the targets to Dinkus. `paths` when not given. */
 	method?: OpenMethod;
-	/** Ask Dinkus to switch to Read mode. Not possible with `paths`. */
-	readMode?: boolean;
+	/** The mode to ask Dinkus to switch to. None when not given. Not possible with `paths`. */
+	mode?: OpenMode;
+	/**
+	 * Ask Dinkus to open each file as a tab in the window of its folder, and not
+	 * on its own. Folders open as they always do. Needs Dinkus 1.18. Not
+	 * possible with `paths`.
+	 */
+	tab?: boolean;
 }
 
 export interface LaunchFailure {
@@ -95,6 +112,14 @@ function requireTargets(targets: readonly DinkusTarget[]): void {
 }
 
 /**
+ * The mode to ask for, which is also the name of the tool's option and of the
+ * URL's parameter for it. Anything but the two modes means none.
+ */
+function requestedMode(options: OpenOptions): 'read' | 'watch' | undefined {
+	return options.mode === 'read' || options.mode === 'watch' ? options.mode : undefined;
+}
+
+/**
  * The `paths` method: the argument list for `open`, with Dinkus by its bundle
  * identifier and then the paths. Every path must be absolute: `open` treats an
  * argument that looks like a URL as a URL and one that starts with "-" as an
@@ -111,7 +136,9 @@ export function buildPathArgs(targets: readonly DinkusTarget[]): string[] {
 /**
  * The `cli` method: the argument list for the `dinkus` tool. The paths come
  * after `--`, so none of them can be read as an option. The line is passed
- * only when a single file is opened: see `canPassLine`.
+ * only when a single file is opened: see `canPassLine`. The tool has one
+ * `--tab` for everything it is given, and it is passed only when there is a
+ * file to open as a tab.
  */
 export function buildCliArgs(targets: readonly DinkusTarget[], options: OpenOptions = {}): string[] {
 	requireTargets(targets);
@@ -124,15 +151,20 @@ export function buildCliArgs(targets: readonly DinkusTarget[], options: OpenOpti
 		requireLineNumber(line);
 		args.push('--line', String(line));
 	}
-	if (options.readMode) {
-		args.push('--read');
+	const mode = requestedMode(options);
+	if (mode) {
+		args.push(`--${mode}`);
+	}
+	if (options.tab && targets.some((target) => !target.folder)) {
+		args.push('--tab');
 	}
 	return [...args, '--', ...targets.map((target) => target.path)];
 }
 
 /**
  * Builds the `dinkus:` URL that opens a file or folder: a file at a line and
- * in Read mode when those are asked for.
+ * as a tab in the window of its folder, and either of them in a mode, when
+ * those are asked for.
  *
  * Everything in the path except letters, digits and `-._~` is percent-encoded,
  * as Dinkus's own command-line tool does it. The URL is then the fixed text
@@ -151,8 +183,12 @@ export function buildOpenUrl(target: DinkusTarget, options: OpenOptions = {}): s
 		requireLineNumber(target.line);
 		url += `&line=${target.line}`;
 	}
-	if (options.readMode) {
-		url += '&read=1';
+	const mode = requestedMode(options);
+	if (mode) {
+		url += `&${mode}=1`;
+	}
+	if (options.tab && !target.folder) {
+		url += '&tab=1';
 	}
 	return url;
 }
@@ -220,6 +256,15 @@ async function resolvePath(filePath: string): Promise<string> {
 }
 
 /**
+ * The target with its path resolved, and with whether it is a folder: a file
+ * can be asked for as a tab in the window of its folder, and a folder cannot.
+ */
+async function resolveTarget(target: DinkusTarget): Promise<DinkusTarget> {
+	const resolved = await resolvePath(target.path);
+	return { ...target, path: resolved, folder: (await stat(resolved)).isDirectory() };
+}
+
+/**
  * Asks Dinkus to open the given files and folders, all in one go, by the
  * method in `options`. Never throws.
  *
@@ -238,9 +283,7 @@ export async function launchDinkus(
 			await run(OPEN_BINARY, buildPathArgs(targets));
 			return { ok: true };
 		}
-		const resolved = await Promise.all(
-			targets.map(async (target) => ({ ...target, path: await resolvePath(target.path) })),
-		);
+		const resolved = await Promise.all(targets.map(resolveTarget));
 		if (method === 'cli') {
 			await run(DINKUS_CLI, buildCliArgs(resolved, options));
 		} else {
@@ -252,7 +295,7 @@ export async function launchDinkus(
 			return {
 				ok: false,
 				reason: 'failed',
-				detail: `The dinkus command-line tool was not found at ${DINKUS_CLI}. It comes with Dinkus 1.15 and later, installed in the Applications folder.`,
+				detail: `The dinkus command-line tool was not found at ${DINKUS_CLI}. Open with CLI needs Dinkus 1.18 or later, installed in the Applications folder.`,
 			};
 		}
 		const detail = error instanceof Error ? error.message : String(error);

@@ -16,7 +16,7 @@ A VS Code extension is a folder with a `package.json` (the *manifest*) and some 
 
 | File | Purpose |
 | --- | --- |
-| `package.json` | The manifest. Declares the **Open in Dinkus** command, the menus it appears in (`contributes.menus`), the five settings, and the Marketplace listing details. |
+| `package.json` | The manifest. Declares the **Open in Dinkus** command, the menus it appears in (`contributes.menus`), the six settings, and the Marketplace listing details. |
 | `src/extension.ts` | Entry point. Registers the command and handles the user-facing flow: messages, saving, error reporting. |
 | `src/targets.ts` | Works out which files and folders a command invocation refers to, which of them Dinkus can open, and which line the cursor is on in each. |
 | `src/dinkus.ts` | Asks Dinkus to open them by running one program once: `/usr/bin/open` with the paths, Dinkus's `dinkus` command-line tool, or `/usr/bin/open` with a `dinkus:` URL for each. The `openInDinkus.openMethod` setting chooses which. |
@@ -42,14 +42,14 @@ The `openInDinkus.openMethod` setting chooses between three ways of handing file
 | Method | What is run | Made by |
 | --- | --- | --- |
 | `paths`, the default | `/usr/bin/open -b io.textualize.dinkus <paths>` | `buildPathArgs` |
-| `cli` | `/Applications/Dinkus.app/Contents/Resources/bin/dinkus [--line <number>] [--read] -- <paths>` | `buildCliArgs` |
+| `cli` | `/Applications/Dinkus.app/Contents/Resources/bin/dinkus [--line <number>] [--read] [--watch] [--tab] -- <paths>` | `buildCliArgs` |
 | `url` | `/usr/bin/open -b io.textualize.dinkus <URLs>`, with one `dinkus:` URL for each path | `buildUrlArgs` and `buildOpenUrl` |
 
 **Why three.** None of them does everything.
 
-- **Paths** is what versions up to 0.2.0 did. Being handed a path by `open` is what lets a sandboxed app read a file, so Dinkus never has to ask. A path cannot carry a line or a mode.
-- **A URL** carries the line and the mode in the same request as the file. It does not give Dinkus access to the file, so Dinkus asks the user for it.
-- **The command-line tool** is Dinkus's own answer to both. It hands over the paths, waits half a second, and then sends a URL with the line and the mode. Dinkus does not ask. The URL can arrive before Dinkus is ready for it, and Dinkus sometimes takes it as a request to open the file again.
+- **Paths** is what versions up to 0.2.0 did. Being handed a path by `open` is what lets a sandboxed app read a file, so Dinkus never has to ask. A path cannot carry a line, a mode or a request for the folder's window.
+- **A URL** carries the line, the mode and the request for the folder's window in the same request as the file. It does not give Dinkus access to the file, so Dinkus asks the user for it.
+- **The command-line tool** is Dinkus's own answer to both. It hands over the paths, waits half a second, and then sends a URL with the rest. Dinkus does not ask. Dinkus sometimes takes the URL as a request to open the file again. For a tab in the folder's window the tool sends a file by URL alone, so there Dinkus can ask after all.
 
 **The extension does not work around Dinkus.** It makes one request and leaves the rest to Dinkus. It does not wait for Dinkus's windows, repeat a request, or switch method by itself. Where Dinkus does something unexpected with a request, the README says so under *Ways of opening*, and [What to report to Textualize](#what-to-report-to-textualize) lists it. Keep it that way: a fix in Dinkus removes a note, where a workaround here would have to be found and removed.
 
@@ -58,127 +58,185 @@ What the three have in common, and where they differ:
 - **Which Dinkus.** `open -b` names Dinkus by its bundle identifier, so a URL goes to Dinkus whichever app has registered the `dinkus:` scheme. The command-line tool opens things in the app it sits in.
 - **The path.** With `paths` it is passed as VS Code gives it. With `cli` and `url`, symbolic links in it are resolved first (`resolvePath`). Dinkus remembers and finds files by the resolved path: a URL with a path that goes through a link made it ask for permission again for a file it already had. Resolving also finds a missing file before anything is run, which matters for the tool, because it creates a file that does not exist.
 - **The line** is the cursor's line, counted from 1, in a file that is showing in an editor. It is passed when `openInDinkus.openAtCursorLine` is on and `canPassLine` says the method can carry it. `url` always can, as `&line=` in that file's URL. `cli` can when a single file is opened, as `--line`, because the tool gives the line to the first file only. `paths` cannot.
-- **Read mode** is passed when `openInDinkus.openInReadMode` is on: as `&read=1` in every URL, or as `--read` to the tool. `paths` cannot carry it.
+- **The mode** is passed when `openInDinkus.openMode` is `read` or `watch`: as `&read=1` or `&watch=1` in every URL, or as `--read` or `--watch` to the tool. With `unchanged` nothing is passed. There is no value for Edit mode, because nothing that is sent switches Dinkus back to it. `paths` cannot carry a mode.
+- **The folder's window** is asked for when `openInDinkus.openInFolderWindow` is on: as `&tab=1` in the URL of every file, or as `--tab` to the tool when at least one file is opened. A folder is sent as it always is, so `launchDinkus` asks the file system which of the things it was given are folders. The extension does not send the file's folder along: see [Pictures and the root folder](#pictures-and-the-root-folder). `paths` cannot carry the request.
 - **Success means handed over.** `open` and the tool return as soon as macOS has passed the request on. The extension cannot see whether Dinkus opens the file, asks about it, or drops it, so the command reports success in all three cases.
 
-Everything below was tried against Dinkus 1.16.0 (27) on macOS 27.2.1. A count such as "3 of 3" says how often something happened in that many tries. Run through it again when Dinkus changes.
+Everything below was tried against Dinkus 1.18.0 (32) on macOS 27.3. A count such as "3 of 3" says how often something happened in that many tries. Run through it again when Dinkus changes. A row marked *1.16* was not tried again, and says what Dinkus 1.16.0 did.
+
+Three things about Dinkus decide what a test shows. Check them before starting.
+
+- **The mode a window starts in** is a setting in Dinkus, **Settings > General > Open in**: Edit, Read or Watch. It applies to every new window, also the one Dinkus starts with, whichever method opens the file. The rows below were tried with it on **Edit**. With it on **Watch**, every method opened its files in Watch mode.
+- **Dinkus remembers permission for the 20 files and folders in its Recent list, and for no others.** `recent.json` and `bookmarks.json` in its data folder, `~/Library/Containers/io.textualize.dinkus/Data/Library/Application Support/io.textualize.dinkus/`, list the same 20 paths. A file that has dropped off the list is asked about again when it is opened by URL, also one that was first opened by path. A run through these tables opens more than 20 things, so it changes which files Dinkus asks about, and it empties the user's own Recent list.
+- **Keep folders for permission tests out of `/tmp`.** Dinkus stored a folder that was allowed in its panel as `/tmp/…`, and files as `/private/tmp/…`, which is also the form the extension sends. So it asked about that folder again in the next run. A folder under the home folder was remembered.
 
 #### Open with paths
 
 - Dinkus did not ask for permission, also for files and folders it had never opened.
-- When it was not running, Dinkus started with the files as tabs of one window.
-- With a folder window open, a file that Dinkus had not opened before opened in a new window in front (1 run). In earlier runs a file opened as a tab in a window of documents behind the folder window.
+- When it was not running, Dinkus started with three files as tabs of one window.
+- With a folder window in front of a window of documents, a file from outside the folder opened as a tab in the window of documents (1 run).
+- **A file inside a folder that is open in Dinkus opened twice in 2 of 6 tries:** as a tab in the folder's window, and again on its own, in the window of documents or, when there was none, in a new window in front. Its slash-rooted picture showed in the folder's window and not in the other one. In the other 4 tries it opened once, outside the folder's window: as a tab in a window of documents (3), or in a new window when the folder's window was the only one (1). Dinkus 1.16 never added the file to the folder's window.
+- Code and configuration files (`.py`, `.json`, `.toml`, `.txt`) opened as tabs, in a text editor with line numbers. A `.mdpack` file opened in a window of its own, laid out like a folder.
 
 #### Open with CLI
 
-The tool is a shell script. Given `--line` or `--read`, it runs `open -a <the Dinkus it sits in> <paths>`, sleeps for half a second, and then runs `open` again with a URL of the kind described under [Open with URL](#open-with-url), once for each path that gets a line or the mode. The line goes to the first file only, and the mode to every path, folders too. Without either option it hands over the paths and nothing else, which is the same as **Open with paths**. A run took about 0.7 seconds with an option and 0.1 seconds without. The extension never passes `--wait`.
+The tool is a shell script. Given `--line`, `--read`, `--watch` or `--tab`, it runs `open -a <the Dinkus it sits in> <paths>`, sleeps for half a second, and then runs `open` again with a URL of the kind described under [Open with URL](#open-with-url), once for each path that gets a line or one of the other three. The line goes to the first file only, and the others to every path, folders too. With `--tab` the files are left out of the first `open` and travel by URL alone. Without an option it hands over the paths and nothing else, which is the same as **Open with paths**. A run took about 0.8 seconds with an option and 0.1 seconds without. The extension never passes `--wait`.
 
 | What was tried | What Dinkus did |
 | --- | --- |
-| Files in the home folder that it had never opened: one file, three files at once, and a folder | Opened them with no permission panel: the three files as tabs, the folder in a folder window. |
-| Not running, one file with a line | Started with the file at the top and not at the line, in 7 of 7 starts. The URL arrives before the file has opened. |
-| Not running, one file with a line and `--read` | Started in Read mode, with the file at the top (1 start). |
-| Running in Edit mode, one file with a line | Opened the file as a new tab, or switched to the tab it was in, and moved the caret to the line. |
-| A folder with `--read` | Opened two folder windows for it (1 run). |
-| One file with a line, while folder windows were open | Opened the file twice. A file that was not open yet appeared in two new windows, and a file that was open already appeared in one more window (1 run each). |
-| One file with a line and `--read`, into a window in Edit mode | Switched the window to Read mode and went to the line, 2 of 2. |
-| One file with a line and `--read`, into a window that was already in Read mode | Opened the file at the top, 3 of 3. See [Read mode](#read-mode). |
+| Files that it had never opened: one file with a line, three files at once, and a folder | Opened them with no permission panel: the three files as tabs, the folder in a folder window. |
+| Not running, one file with a line | Started with the line in view in 17 of 17 starts, spread over four batches. The line sits a third of the way down the window, or lower when it is near the end of the file. Dinkus 1.16 started at the top of the file. |
+| Not running, one file with a line and `--read` | Started in Read mode, with the line in view (1 start). |
+| Not running, one file with a line and `--watch` | Started in Watch mode, at the line (1 start). |
+| Running in Edit mode, one file with a line | Opened the file as a new tab, or switched to the tab it was in, with the line in view. |
+| One file with a line and `--read`, into a window in Edit mode | Switched the window to Read mode and went to the line (1 of 1). |
+| One file with a line and `--read`, into a window that was already in Read mode | Went to the line: for a file that was open already, for one that was not, and for a line without `--read`, 1 run each. Dinkus 1.16 opened the file at the top. |
+| One file with a line and `--watch`, into a window in Read mode | Switched the window to Watch mode and went to the line. A second file that was open already went to its line too. |
+| A folder with `--read`, not running | Started with one folder window, in Read mode, 2 of 2. |
+| A folder with `--read`, running, the folder not open yet | Opened two folder windows for it, 2 of 2: one in Read mode, and one in the mode a window starts in. |
+| A folder that is open in the only window, asked for again with `--read` and without | Stayed one window. |
+| One file with a line, while four folder windows were open | Opened the file in two new windows, and in two more when it was asked for again. A file inside one of the open folders opened as a tab in that folder's window and in two new windows as well. |
+| A code file with a line | Opened it at the top, 3 of 3. The line is not applied to a file that is not Markdown. |
 
 The tool's path is fixed in `DINKUS_CLI`. When nothing is there, `launchDinkus` reports that the tool was not found and names the path. This is the one limit of the method that belongs to the extension and not to Dinkus: a Dinkus that is not in `/Applications` is not found.
 
 The tool reads two environment variables that are meant for its own development, `DINKUS_APP` and `DINKUS_STATE_DIR`. The first points it at another app. The extension starts it with a short fixed list of variables (`ENV_ALLOWLIST`), so neither can reach it from VS Code's environment.
 
+Since Dinkus 1.18, `mcp` as the first argument makes the tool start another program. The extension's arguments begin with an option or with `--`, so no path can be taken for it.
+
 #### Open with URL
 
-Dinkus 1.15 added a URL scheme for other programs: `dinkus://open?path=<absolute path>&line=<number>&read=1`, where `line` and `read` are optional. One use of the command is one run of `open`, with a URL for each file or folder:
+Dinkus 1.15 added a URL scheme for other programs: `dinkus://open?path=<absolute path>&line=<number>&read=1`, where `line` and `read` are optional. Dinkus 1.18 added `watch=1` and `tab=1`. One use of the command is one run of `open`, with a URL for each file or folder:
 
 ```sh
 /usr/bin/open -b io.textualize.dinkus 'dinkus://open?path=%2FUsers%2Fyou%2Fnotes.md&line=12&read=1'
 ```
 
-**The permission panel.** For a file Dinkus has never opened, it shows an open panel that says "Dinkus needs your permission to open …", with the file selected, and opens the file when the user chooses **Open**. Files under `/private/tmp` are asked about like any other.
+**The permission panel.** For a file that is not in its Recent list, Dinkus shows an open panel that says "Dinkus needs your permission to open …", with the file selected, and opens the file when the user chooses **Open**. Files under `/private/tmp` are asked about like any other.
 
 | What was tried | What Dinkus did |
 | --- | --- |
-| A file it was allowed earlier, also in an earlier run of Dinkus | Opened it with no panel, in 21 of 21 starts of Dinkus. |
-| A file it had opened earlier by another method: one with paths, one with the command-line tool | Opened each with no panel. A third file, which it had never opened, was asked about. |
-| The same file after it was replaced by a new one of the same name | Opened it with no panel. |
+| A file it was allowed earlier, also in an earlier run of Dinkus | Opened it with no panel while the file was in the Recent list. Asked again about two files that had dropped off the list: one it had been allowed, and one it had opened by path. |
+| A file it had opened by path or with the tool just before | Opened it with no panel. |
+| The same file after it was replaced by a new one of the same name | Opened it with no panel (1 run, with the file open in a tab). |
 | **Cancel** in the panel | Opened nothing and showed nothing. |
-| Three files it had never opened, in one run of `open` | Asked about the first, opened it, and dropped the other two. |
-| Files it had opened before and a folder it had not, in one run of `open`, in either order | Opened the files, asked about the folder, and opened it. |
-| A second file or folder it had never opened, in a second run of `open`, while the panel for the first was up | Dropped it in 3 runs. In a fourth run it showed a second panel, behind another window. A file it had opened before opened at once, behind the panel. |
+| Three files it had never opened, in one run of `open` | Asked about the first, opened it, and dropped the other two (1 run). |
+| A file it had opened before and a folder it had not, in one run of `open` | Opened the file, asked about the folder, and opened it. |
+| A second file it had never opened, in a second run of `open`, while the panel for the first was up | With one window open, dropped it (1 run). With two windows open, showed a second panel, on the other window (1 run). After **Open** in both panels both files were open, and the first panel stayed on the screen and answered neither **Cancel** nor **Open** until Dinkus was quit. A file it had opened before opened at once, behind the panel. |
 | A folder it had never opened | Asked in the same way, then opened a folder window. |
-| A folder it was allowed in an earlier run | Opened it with no panel in 5 of 6 runs of Dinkus, and asked again in 1. |
-| A file inside a folder that is open in Dinkus | Opened it with no panel, also when the file had never been opened. |
+| A folder it was allowed in an earlier run | Opened it with no panel, 3 of 3, while the folder was in the Recent list. |
+| A file inside a folder that is open in Dinkus | Opened it with no panel, also a file that had never been opened. It opened in a window of documents or in a new window, and not in the folder's window. |
 | A new file inside a folder allowed in an earlier run, with the folder not open | Asked. |
-| A path that does not exist | Showed an alert: "… could not be found." The extension checks first and reports it itself. |
+| A path that does not exist | *1.16:* showed an alert, "… could not be found." The extension checks first and reports it itself. |
 
 **Where the file opens, and the line.**
 
 | State of Dinkus | What a URL for a file did |
 | --- | --- |
-| Not running | Dinkus started with the file in a tab and the caret on the line, in 10 of 10 starts. One of them was a file of 20,000 lines, which took 22 seconds to appear. |
-| Not running, two files in one run of `open` | Both opened as tabs of one window, each at its line. |
-| Not running, a second file sent 0.3 to 0.9 seconds after the first | Both opened as tabs of one window, in 8 of 8 starts. |
-| Running, with a window of documents | Opened the file as a new tab, or switched to the tab it was already in, and moved the caret to the line. Asked for twice within 0.2 seconds, the file opened once. |
-| Running, with a folder window in front of a window of documents | The same, in the window of documents, which stayed behind the folder window. 3 of 3. |
-| Started on a folder, so its first window is a folder window | Opened the file in a new window. A second request, for that file again, opened it once more in another new window. That happened in 2 of 4 repeat requests. |
+| Not running | Dinkus started with the file in a tab and the line in view, in 3 of 3 starts. *1.16:* the same in 10 of 10 starts, one of them with a file of 20,000 lines, which took 22 seconds to appear. |
+| Not running, two files in one run of `open` | Both opened as tabs of one window (1 start). |
+| Not running, a second file sent half a second after the first | Both opened as tabs of one window (1 start). |
+| Running, with a window of documents | Opened the file as a new tab, or switched to the tab it was already in, with the line in view. Asked for twice within 0.2 seconds, the file opened once. |
+| Running, with a folder window in front of a window of documents | The same, in the window of documents, which stayed behind the folder window, in 4 of 5 requests. The fifth, for a file that was open in that window already, opened it a second time in a new window. Another file, sent while a panel was up on the window of documents, opened in a new window. |
+| Started on a folder, so its first window is a folder window | Opened each file in a new window, also a file that is inside that folder: three files, three windows, over two starts. A file that was open already was opened again. Of 5 such requests, 3 opened one more window for it, 1 added it as a tab to another window, which stayed behind, and 1 opened no window. |
+| A file that is open in two or more windows, asked for again with a line | Of 5 requests, 1 went to the oldest window that had the file, 1 to the newest, 1 added the file as a tab to a window that did not have it, and 2 opened a new window for it. A folder window was open each time. A window that took the file from behind stayed behind. |
+| A folder that is open already | Stayed one window when the folder's window was the only one. Opened a second folder window for it when a window of documents was in front (1 run each). |
 
-With more Dinkus windows open than in these rows, where a file landed varied from run to run.
+So with a folder window open, where a file lands varies from one request to the next, and the same request can add a window each time it is sent. Two or more windows of documents without a folder window were not tried.
 
-#### Read mode
+#### Read mode and Watch mode
 
-This is the same for `cli` and `url`, because the tool sends the same URL.
+This is the same for `cli` and `url`, because the tool sends the same URL. Watch mode is new in Dinkus 1.18: its documents follow the file on disk and cannot be edited.
 
-- Nothing that is sent switches a window back to Edit mode: not a URL without `read`, and not `read=0`. Only the **Edit | Read** switch in Dinkus does, or starting Dinkus again.
-- The mode belongs to the window, not to the one document: its other tabs showed in Read mode too. A second Dinkus window stayed in Edit mode.
-- `read=1` in a folder's URL did nothing. With the tool, `--read` with a folder opened the folder twice, as above.
-- **The line arrives one request late** for a file that is already open in a window that is in Read mode. With `lines.md` open in Read mode at line 9, a URL for line 115 left the view where it was. The next URL, for line 61, showed line 115, and the one after it, for line 9, showed line 61. In Edit mode the line was right each time.
-- The line was right in Read mode when the file was not open yet: when Dinkus was started by a URL with `read=1`, and when a URL opened the file as a new tab. It was also right when the request was the one that switched the window from Edit to Read mode, 2 of 2.
-- With the tool, a file is always open by the time its URL arrives, because the paths go first. So in a window that was already in Read mode, a file opened at the top (3 of 3) and went to that line on the next request (2 of 2).
+- **Nothing that is sent switches a window back to Edit mode.** Tried on a file that was open, from Read mode and from Watch mode: a URL without a mode, `read=0`, `watch=0`, `edit=1`, `edit=0` and `mode=edit`, and the tool without an option. Only the **Edit | Read | Watch** switch in Dinkus does. A new window is in Edit mode when **Open in** is set to Edit.
+- `read=1` switched a window from Edit or Watch mode to Read mode, and `watch=1` from Edit or Read mode to Watch mode. With both in one URL the window went to Watch mode.
+- The mode belongs to the window, not to the one document: its other tabs showed in the same mode, and a file opened into it later did too. A second Dinkus window kept its own mode.
+- A folder's URL takes the modes too. `read=1` started Dinkus on a folder in Read mode, and `watch=1` then switched that window to Watch mode. Dinkus 1.16 ignored `read=1` for a folder.
+- **The line was right on the request that asked for it,** in Read mode and in Watch mode, for a file that was open already: 10 of 10, by URL and with the tool. Dinkus 1.16 showed the line one request late in Read mode.
+- A line near the end of a file cannot come a third of the way down the window. The view then stops at the end of the file.
+- In a text file that is not Markdown, `read=1` switched the window and the view stayed at the top.
 
 #### Many requests in a short time
 
-The tests that drive Dinkus used to send six requests within about two seconds, starting with Dinkus not running. In 1 of 2 such runs, Dinkus ended up showing the text of `sample.md` under the tab named `lines.md`. The files on disk were unchanged. The tests now wait three seconds after each request (`letDinkusSettle` in `src/test/extension.test.ts`), and the one run since then came out right. Someone who uses the command several times in quick succession could meet the same thing.
+The tests that drive Dinkus used to send six requests within about two seconds, starting with Dinkus not running. With Dinkus 1.16, 1 of 2 such runs ended with the text of `sample.md` under the tab named `lines.md`, and the tests have waited three seconds after each request since then (`letDinkusSettle` in `src/test/extension.test.ts`).
+
+With Dinkus 1.18 the same six requests, sent by hand in 1.3 seconds with no wait, came out right in 4 of 4 runs: one window with the four files as tabs, `lines.md` in front in Read mode at its line, and the folder window in front of it. Only the tab in front can be checked from outside, so the wait stays.
+
+#### A file as a tab in its folder's window
+
+Dinkus 1.18 added `tab=1` to the URL and `--tab` to the tool: the file opens as a tab in the window of its folder, and not on its own. The extension sends it for a file when `openInDinkus.openInFolderWindow` is on, and never sends the folder along. These rows were tried by hand, with `examples/image-paths/images.md` and copies of the `examples` folder, because a folder is what gives the slash-rooted picture its root: see [Pictures and the root folder](#pictures-and-the-root-folder).
+
+| State of Dinkus | What was sent | What Dinkus did |
+| --- | --- | --- |
+| A folder that contains the file is open, in the only window | The file, with `--tab` or with `tab=1` | Opened it as a tab in that folder's window, with no panel and no other window, 5 of 5. All three pictures showed. The folder can be the file's own or one further up. Two files at once both became tabs, and a line arrived. |
+| A folder that contains the file is open, and a window of documents as well | The file, with `--tab` or with `tab=1` | The first file went to the window of documents, in 4 of 4 starts, whether that window was the older or the newer of the two. Dinkus turned it into a folder window for the file's own folder, with that folder in its side pane and its earlier tabs kept, and added the file as a tab. There was no panel. For `image-paths/images.md` that folder is `image-paths` and not the `examples` folder that was open, so the slash-rooted picture stayed missing (1 start). For a file at the top of `examples` it is `examples` (3 starts). Of 9 files sent after such a file, 4 opened in the first folder window and 5 in the new one, and the slash-rooted picture showed in both. |
+| The folder's window and a window of documents open, and the file already a tab in the window of documents | The file, with `--tab` or with `tab=1` | Switched to that tab in 3 of 4 requests. The window stayed a window of documents, and the slash-rooted picture stayed missing. The fourth request opened the file in the folder's window as well. |
+| The folder open in two windows, and three windows of documents | Four files, each with `tab=1` | Two opened in a folder window, one in each. Two opened in the oldest window, a window of documents. Whether that window turned into a folder window was not looked at. |
+| Not running, and the file's folder never opened | The file, with `--tab` | Asked for permission for the file. After **Open** it showed an alert, "Couldn't open the folder: Failed to read … Operation not permitted", and after that it opened the file in a window with an empty folder pane, with no picture showing. |
+| Not running, and the file's folder in the Recent list but not open | The file, with `--tab` | The same panel and the same alert. A folder that Dinkus remembers is not enough. |
+| Not running | The folder and the file in one run of the tool, with `--tab` | Started with one window: the folder as its root and the file as a tab, all three pictures showing, and no panel, 2 of 2. Two more such runs for other files of the folder added tabs and no window. |
+| Not running, and the folder in the Recent list | One run of `open` with a URL for the folder and a URL with `tab=1` for the file | The same, with no panel (1 start). |
+| Running with a window of documents, the folder not open | The folder and the file in one run of the tool, with `--tab` | Opened two folder windows, and the file as a tab in the window of documents. The same run again opened a third folder window. |
+| Running with a window of documents, the folder not open | One run of `open` with a URL for the folder and a URL with `tab=1` for the file | Opened one folder window, and the file as a tab in the window of documents. The same run again opened a second folder window. |
+| The folder open, and a window of documents in front of it | The folder and the file in one run of the tool, with `--tab` | Opened a second, empty window for the folder, and turned the window of documents into a view of the folder with the file as a tab. |
+
+With `--tab` the tool does not hand the file over by path, so nothing gives Dinkus access to it: that is where the panel in the rows that start with "Not running, and the file's folder" comes from, with the method that otherwise never asks. A request that arrived while the alert was up was dropped.
+
+Dinkus's release notes say where the file should go: to "the window that has the folder open, else the folder is opened first, in the front window when it has no folder". The second row is not that. The folder's window was open, and the first file went to the window of documents, which got the file's own folder and not the one that was open.
+
+#### Other things seen
+
+- **Text files.** Dinkus 1.18 opens code and configuration files, by every method. Its `Info.plist` still names only `.md`, `.markdown` and `.mdpack` as its document types. The line is not applied to them.
+- **`dinkus mcp`.** The bridge it starts, `Contents/Resources/bin/dinkus-mcp`, stopped with a trap in the start-up code of the App Sandbox (`_libsecinit_appsandbox`) every time it was started from a terminal, 4 of 4. The extension does not use it.
+- **An alert stops Dinkus from quitting.** While one is up, `osascript -e 'tell application id "io.textualize.dinkus" to quit'` fails with "User canceled", and requests wait or are dropped.
 
 #### What to report to Textualize
 
-These are the things Dinkus 1.16 does that the README warns users about, under *Ways of opening* and *Pictures in your documents*. Each needs a change in Dinkus and not here. When one is fixed, take out the note about it in the README and, where there is one, in the descriptions of the settings in `package.json`.
+These are the things Dinkus 1.18 does that the README warns users about, under *Ways of opening* and *Pictures in your documents*. Each needs a change in Dinkus and not here. When one is fixed, take out the note about it in the README and, where there is one, in the descriptions of the settings in `package.json`.
 
 | What Dinkus does | Seen with |
 | --- | --- |
-| The tool's URL reaches a Dinkus that is still starting before the file has opened, and the line is lost. | CLI |
+| While a folder window is open, a request for a file is taken by a window that varies from one request to the next. The file can open behind the front window, as a new tab in a window that does not have it although another one does, or once more in a new window. | CLI and URL |
+| A file inside a folder that is open sometimes opens twice: as a tab in the folder's window, and again on its own. | Paths, in 2 of 6 tries |
 | The tool takes one line, for the first file, so several files cannot each open at their line. | CLI |
-| `--read` with a folder opens the folder twice. | CLI |
-| While a folder window is open, a file can open twice. | CLI, in 2 of 2 runs. URL, in 2 of 4 repeat requests after Dinkus was started on a folder. |
+| `--read` with a folder opens the folder in two windows when Dinkus is running and the folder is not open yet. | CLI |
+| A folder that is open already gets a second window when a window of documents is in front. | URL |
 | A URL gives no access to its file, so Dinkus has to ask the user. | URL |
-| Of several files it has never opened, in one request, Dinkus asks about the first and drops the rest. | URL |
-| A request that needs permission is dropped while a permission panel is up. | URL |
+| Permission is remembered for the 20 items of the Recent list, and for no others. | URL |
+| Of several files that need permission, in one request, Dinkus asks about the first and drops the rest. | URL |
+| A request that needs permission while a permission panel is up is dropped, or raises a second panel. After two panels, the first stayed on the screen and answered nothing until Dinkus was quit. | URL |
 | A folder that was allowed earlier does not cover the files inside it once it is closed. | URL |
-| In a window in Read mode, the line of a file that is already open arrives one request late. | CLI and URL |
 | Nothing that is sent switches a window back to Edit mode. | CLI and URL |
-| Six requests in two seconds left one file's text under another file's tab. | A mix of all three |
-| A file opened from another app does not join the window of an open folder that contains it, so its slash-rooted pictures stay missing. | All three |
+| With `tab=1`, a file whose folder is not open is asked about, and Dinkus then cannot read the folder ("Operation not permitted"). A folder in its Recent list makes no difference. | CLI and URL |
+| With `tab=1`, a file that is already open in a window of documents stays there, and that window does not get the folder. | CLI and URL |
+| With `tab=1`, the folder's window open and a window of documents beside it, the first file goes to the window of documents, which turns into a window of the file's own folder. A slash-rooted picture of a file in a subfolder then has the wrong root. Dinkus's release notes say the file goes to the window that has the folder open. | CLI and URL |
+
+Dinkus 1.18 fixed three things that were on this list for 1.16: the line that was lost when the tool had to start Dinkus, the line that arrived one request late in Read mode, and `--read` opening a folder twice when Dinkus was not running. A fourth, one file's text under another file's tab after six quick requests, was not seen again in 4 runs.
+
+Two more things were seen that the README does not mention, because the extension does not meet them: `dinkus mcp` stops at start when it is run from a terminal, and the line is not applied to a file that is not Markdown. Both are under [Other things seen](#other-things-seen).
 
 ### Pictures and the root folder
 
 Dinkus opens things in one of two ways: a *folder* (File > Open Folder…), or a document *on its own*. Only a folder gives Dinkus a root, which it needs to resolve picture paths that start with a slash, such as `/assets/a.png`.
 
-Every method opens a file as a document on its own. Tested against Dinkus 1.16.0:
+Every method opens a file as a document on its own, unless Dinkus is asked for a tab in the folder's window. Tested against Dinkus 1.18.0, where a row does not say otherwise:
 
 | What is sent | What Dinkus does |
 | --- | --- |
-| The file (what the extension does) | Opens the document on its own. It then asks for access to the folder that holds the file's relative pictures. Slash-rooted pictures are not shown, and Dinkus does not ask about them. |
-| The folder, then a file inside it | Opens a folder window, and the document on its own in another window. Relative pictures show without a question, slash-rooted ones still do not. |
-| The same folder twice | Two folder windows. |
+| The file (what the extension does) | Opens the document on its own. It then asks for access to the folder that holds the file's relative pictures, and with **Not Now** none of them show. Slash-rooted pictures are not shown, and Dinkus does not ask about them. |
+| The folder, then a file inside it | Opens a folder window, and the document on its own in another window. There, relative pictures show without a question and slash-rooted ones do not. By path, the file became a tab in the folder's window as well in 2 of 6 tries, and in that tab every picture showed. |
+| The same folder twice | *1.16:* two folder windows. Dinkus 1.18 kept one window when the folder's window was the only one, and opened a second one, by URL, when a window of documents was in front. |
+| The file with `tab=1`, while a folder that contains it is open in the only window (what the extension does with `openInDinkus.openInFolderWindow` on) | Opens the file as a tab in that window. Relative and slash-rooted pictures show, without a question. |
+| The file with `tab=1`, while such a folder is open and a window of documents as well | Mostly opens the file in the window of documents, and gives that window the file's own folder as its root. A slash-rooted picture shows only when that is the folder its path counts from. |
+| The file with `tab=1`, while it is already open on its own | Mostly switches to the tab it is in. Slash-rooted pictures stay missing. |
+| The file with `tab=1`, while no such folder is open | Asks about the file, cannot read its folder, and opens the document in a window with an empty folder pane. Slash-rooted pictures do not show. |
+| The folder and the file with `tab=1`, in one request | Not running, Dinkus starts with one window and every picture shows. Running, it opens extra folder windows, and one more each time. |
 
-The first row was tried with each method. The other two were tried with URLs, and with paths against Dinkus 1.11, with the same result.
+The first row was tried by path with Dinkus 1.18, and with each method with Dinkus 1.16. The last five are set out under [A file as a tab in its folder's window](#a-file-as-a-tab-in-its-folders-window).
 
-So sending the workspace folder as well does not give the document a root, and it leaves an extra window behind each time. That is why the extension sends only the file.
+So sending the workspace folder along with the file leaves extra windows behind, with `tab=1` or without it. That is why the extension sends only the file, and leaves it to the user to open the folder in Dinkus, by right-clicking it in the Explorer. Dinkus then opens a folder window with that folder as its root.
 
-A folder is sent only when the user asks for one, by right-clicking it in the Explorer. Dinkus then opens a folder window with that folder as its root. Neither the URL nor the command-line tool has a parameter that could carry a root for a file.
-
-Supporting slash-rooted pictures needs a change in Dinkus, for example opening a file from another app as a tab in the window of an already-open folder that contains it, or a parameter that names the root. If that arrives, the place to use it is the function in `src/dinkus.ts` that makes the request for the method: `buildPathArgs`, `buildCliArgs` or `buildOpenUrl`, with `vscode.workspace.getWorkspaceFolder(uri)` supplying the root. `examples/image-paths/images.md` is the test case.
+Two things are still missing in Dinkus: access to a folder that is not open, and the file going to the folder's window whatever else is open. With both, `tab=1` would work for a file alone. It is in the list under [What to report to Textualize](#what-to-report-to-textualize). `examples/image-paths/images.md` is the test case.
 
 ## One-time setup
 
@@ -217,7 +275,7 @@ There are three levels. Do the first while developing, and all three before a re
    - [ ] Open `image-paths/images.md` in Dinkus. Dinkus should ask for access to the `examples` folder; after **Allow…**, pictures B and C should appear. Picture A, whose path starts with a slash, is expected to stay missing: see [Pictures and the root folder](#pictures-and-the-root-folder).
    - [ ] Open `lines.md` in Dinkus. It should open. This method passes no line, so the caret can be anywhere.
 
-4. Check the two experimental methods. Both depend on how Dinkus behaves, so some of these steps say what Dinkus 1.16 does, which is not always what you would want. If Dinkus does better than a step says, it has changed: update the README and [How Dinkus is asked to open things](#how-dinkus-is-asked-to-open-things).
+4. Check the two experimental methods. Both depend on how Dinkus behaves, so some of these steps say what Dinkus 1.18 does, which is not always what you would want. If Dinkus does better than a step says, it has changed: update the README and [How Dinkus is asked to open things](#how-dinkus-is-asked-to-open-things).
 
    The settings you change in the Extension Development Host are your own VS Code settings, so set each one back as the steps say.
 
@@ -225,8 +283,9 @@ There are three levels. Do the first while developing, and all three before a re
 
    - [ ] Open `lines.md`, put the cursor on line 101 and open it in Dinkus. The caret should be on "This is line 101." Put the cursor on line 31 and open it again: the caret should move there, in the same tab.
    - [ ] Explorer: select `sample.md` and `lines.md` (Cmd-click), right-click one > **Open in Dinkus**. Both should open, with no permission panel. No line is passed when several files are opened.
-   - [ ] Quit Dinkus, put the cursor on line 61 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab. With Dinkus 1.16 the caret is not on line 61: the line is lost when Dinkus has to be started.
-   - [ ] In Settings, turn on **Open in Dinkus: Open In Read Mode**. Put the cursor on line 21 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 21." in view. Turn the setting off again, and choose **Edit** in Dinkus: the setting does not switch it back.
+   - [ ] Quit Dinkus, put the cursor on line 61 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab and "This is line 61." in view.
+   - [ ] In Settings, set **Open in Dinkus: Open Mode** to **Read mode**. Put the cursor on line 21 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 21." in view.
+   - [ ] Set **Open Mode** to **Watch mode**. Put the cursor on line 81 and open `lines.md` again. **Watch** should be selected, with "This is line 81." in view. Set **Open Mode** back to **Leave unchanged** and open the file once more: Dinkus stays in Watch mode, because the setting does not switch it back. Choose **Edit** in Dinkus.
 
    Set **Open Method** to **Open with URL (experimental)**.
 
@@ -234,7 +293,8 @@ There are three levels. Do the first while developing, and all three before a re
    - [ ] Open `lines.md`, put the cursor on line 101 and open it in Dinkus. There should be no panel, because Dinkus has opened this file before. The caret should be on "This is line 101." Put the cursor on line 31 and open it again: the caret should move there, in the same tab.
    - [ ] Quit Dinkus, put the cursor on line 71 and open `lines.md` in Dinkus once more. Dinkus should start with the file in one tab and the caret on "This is line 71."
    - [ ] In Settings, turn off **Open in Dinkus: Open At Cursor Line**. Put the cursor on line 91 and open `lines.md` in Dinkus. The caret should stay where it was. Turn the setting on again.
-   - [ ] In Settings, turn on **Open in Dinkus: Open In Read Mode**. Put the cursor on line 41 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 41." in view. Put the cursor on line 111 and open it again: with Dinkus 1.16 the view stays at line 41, because in Read mode the line arrives one request late. Turn the setting off again, and choose **Edit** in Dinkus.
+   - [ ] In Settings, set **Open in Dinkus: Open Mode** to **Read mode**. Put the cursor on line 41 and open `lines.md` in Dinkus. **Read** should be selected in Dinkus's title bar, with "This is line 41." in view. Put the cursor on line 111 and open it again: the view should move to "This is line 111." Set **Open Mode** back to **Leave unchanged**, and choose **Edit** in Dinkus.
+   - [ ] Quit Dinkus. In the Explorer, right-click the empty area below the files > **Open in Dinkus**. That stands for the `examples` folder: Dinkus should start with a folder window for it, and no other window. If Dinkus asks about the folder, choose **Open**. In Settings, turn on **Open in Dinkus: Open In Folder Window**, then open `image-paths/images.md` in Dinkus. It should open as a tab in the folder's window, with no panel, and all three pictures should show, picture A too. Turn the setting off again and close the folder window in Dinkus.
 
    Set **Open Method** back to **Open with paths**.
 
@@ -254,7 +314,7 @@ npm test
 
 This type-checks and lints the code, builds it, downloads a private copy of VS Code into `.vscode-test/` (first run only, about 370 MB), and runs the tests inside it. A VS Code window flashes open and closes. Dinkus is not started.
 
-To also run the six tests that really start Dinkus, quit Dinkus and run:
+To also run the eight tests that really start Dinkus, quit Dinkus and run:
 
 ```sh
 npm run test:dinkus
@@ -262,18 +322,20 @@ npm run test:dinkus
 
 In order, they open:
 
-1. three example files at once (`sample.md`, the file with the tricky name, and `image-paths/images.md`) with paths,
+1. three example files at once (`sample.md`, the file with the tricky name, and `lines.md`) with paths,
 2. the same three with the command-line tool,
 3. the same three with URLs,
 4. `lines.md` with the cursor on line 101, with the command-line tool,
 5. `lines.md` with the cursor on line 61 and in Read mode, with a URL,
-6. the `examples` folder, with paths.
+6. `lines.md` with the cursor on line 31 and in Watch mode, with the command-line tool,
+7. the `examples` folder, with paths,
+8. `image-paths/images.md` as a tab in its folder's window, with the command-line tool.
 
-Each test waits three seconds after its request, so the run takes about 17 seconds. Without the wait Dinkus mixed up its tabs: see [Many requests in a short time](#many-requests-in-a-short-time).
+Each test but the last waits three seconds after its request, so the run takes about 25 seconds. Without the wait Dinkus mixed up its tabs: see [Many requests in a short time](#many-requests-in-a-short-time).
 
-Dinkus should not ask for permission. Each test that uses URLs comes after one that opens the same files by path, and Dinkus does not ask about a file it has opened before. If a panel appears all the same, choose **Open** and run the tests again: the tests cannot answer it, and requests that arrive while it is up can be lost.
+Dinkus should not ask for permission. Each test that uses URLs comes after one that opens the same files by path, and Dinkus does not ask about a file it has opened before. The last test comes after the folder for the same reason: for a tab in the folder's window the tool sends the file by URL alone. If a panel appears all the same, choose **Open** and run the tests again: the tests cannot answer it, and requests that arrive while it is up can be lost.
 
-Each test passes when its request has been handed over. It cannot see inside Dinkus, so look yourself. Expect one window with the four files as tabs, `lines.md` in front in Read mode with "This is line 61." in view, and a folder window for `examples` in front of it. Check the pictures in the `images.md` tab against the F5 checklist above, and choose **Edit** in Dinkus's title bar afterwards.
+Each test passes when its request has been handed over. It cannot see inside Dinkus, so look yourself. Expect a window with the four files as tabs, in Watch mode, where `lines.md` went to "This is line 31.", and a folder window for `examples` in front of it. `images.md` should be the tab in front. With Dinkus 1.18 the last test puts it in the window of documents and not in the folder's window, and that window gets a folder pane for `image-paths`. Pictures B and C then show and picture A does not, because `image-paths` is not the folder its path counts from: see [A file as a tab in its folder's window](#a-file-as-a-tab-in-its-folders-window). The F5 checklist above has the case in which all three show. Choose **Edit** in Dinkus's title bar afterwards.
 
 ### 3. Install the packaged extension
 
@@ -654,7 +716,7 @@ The workflow publishes to the Marketplace first and to Open VSX second, and stop
 - **Dependency updates.** Dependabot opens a weekly pull request for the build tools and GitHub Actions. If CI passes, merge it. None of these tools ship inside the extension; it has no runtime dependencies, and a test fails if one is added.
 - **TypeScript 7.** TypeScript stays on version 6 for now. `typescript-eslint`, which the linter is built on, does not accept version 7 yet, and `npm ci` refuses to install the two together. `.github/dependabot.yml` tells Dependabot to skip TypeScript's major versions for that reason. When `npm view typescript-eslint peerDependencies` shows a `typescript` range that includes 7, remove that entry and Dependabot will propose the update.
 - **Minimum VS Code version.** `engines.vscode` in `package.json` is the oldest VS Code the extension supports. The `@types/vscode` version must be the same and never higher, so that code cannot use features missing from that version. Raise both together. Pre-releases need it to be 1.63 or later.
-- **The Experimental badge.** `"tags": ["experimental"]` on a setting in `package.json` puts the **Experimental** badge next to its name in the Settings editor. `openInDinkus.openMethod`, `openInDinkus.openAtCursorLine` and `openInDinkus.openInReadMode` have it. VS Code shows the badge from version 1.95; older versions show the setting without it. When the methods stop being experimental, remove the tags and the word `(experimental)` from `enumItemLabels` together. The tests check both.
+- **The Experimental badge.** `"tags": ["experimental"]` on a setting in `package.json` puts the **Experimental** badge next to its name in the Settings editor. `openInDinkus.openMethod`, `openInDinkus.openAtCursorLine`, `openInDinkus.openMode` and `openInDinkus.openInFolderWindow` have it. VS Code shows the badge from version 1.95; older versions show the setting without it. When the methods stop being experimental, remove the tags and the word `(experimental)` from `enumItemLabels` together. The tests check both.
 - **Install scripts.** `allowScripts` in `package.json` stops two build tools from running scripts during `npm install`. Both work without them. If a future tool needs its install script, npm prints a notice; review it with `npm install-scripts ls` before approving.
 - **`overrides` in `package.json`.** These force patched versions of four packages used internally by the test and lint tools. When `npm audit` reports nothing without an entry, the entry can be removed.
 - **The icons.** Both come from the Dinkus logo at <https://dinkus.textualize.io/assets/img/dinkus.webp>, which belongs to Textualize.

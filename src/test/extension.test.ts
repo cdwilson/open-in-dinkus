@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { OPEN_METHODS } from '../dinkus';
+import { OPEN_METHODS, OPEN_MODES } from '../dinkus';
 import { MARKDOWN_EXTENSIONS } from '../targets';
 
 const EXTENSION_ID = 'cdwilson.open-in-dinkus';
@@ -140,18 +140,28 @@ suite('extension', () => {
 		assert.strictEqual(await vscode.commands.executeCommand(COMMAND_ID, unsaved), false);
 	});
 
-	test('opens with paths, at the cursor line and in Edit mode until the settings say otherwise', () => {
+	test('opens with paths, at the cursor line, in no mode and on its own until the settings say otherwise', () => {
 		const extension = vscode.extensions.getExtension(EXTENSION_ID);
 		assert.ok(extension);
 		const properties = extension.packageJSON.contributes.configuration.properties;
 
 		assert.strictEqual(properties['openInDinkus.openMethod'].default, 'paths');
 		assert.strictEqual(properties['openInDinkus.openAtCursorLine'].default, true);
-		assert.strictEqual(properties['openInDinkus.openInReadMode'].default, false);
+		assert.strictEqual(properties['openInDinkus.openMode'].default, 'unchanged');
+		assert.strictEqual(properties['openInDinkus.openInFolderWindow'].default, false);
 		const settings = vscode.workspace.getConfiguration('openInDinkus');
 		assert.strictEqual(settings.get('openMethod'), 'paths');
 		assert.strictEqual(settings.get('openAtCursorLine'), true);
-		assert.strictEqual(settings.get('openInReadMode'), false);
+		assert.strictEqual(settings.get('openMode'), 'unchanged');
+		assert.strictEqual(settings.get('openInFolderWindow'), false);
+	});
+
+	test('the setting that openMode replaced is gone', () => {
+		const extension = vscode.extensions.getExtension(EXTENSION_ID);
+		assert.ok(extension);
+		const properties = extension.packageJSON.contributes.configuration.properties;
+
+		assert.strictEqual(properties['openInDinkus.openInReadMode'], undefined);
 	});
 
 	test('the method picker offers the three methods, each with a label and a description', () => {
@@ -168,13 +178,23 @@ suite('extension', () => {
 		assert.strictEqual(picker.markdownEnumDescriptions.length, OPEN_METHODS.length);
 	});
 
-	test('the method picker and the line and Read mode settings are marked as experimental', () => {
+	test('the mode picker offers no mode, Read mode and Watch mode, each with a label and a description', () => {
+		const extension = vscode.extensions.getExtension(EXTENSION_ID);
+		assert.ok(extension);
+		const picker = extension.packageJSON.contributes.configuration.properties['openInDinkus.openMode'];
+
+		assert.deepStrictEqual(picker.enum, [...OPEN_MODES]);
+		assert.deepStrictEqual(picker.enumItemLabels, ['Leave unchanged', 'Read mode', 'Watch mode']);
+		assert.strictEqual(picker.markdownEnumDescriptions.length, OPEN_MODES.length);
+	});
+
+	test('the method picker and the line, mode and folder window settings are marked as experimental', () => {
 		const extension = vscode.extensions.getExtension(EXTENSION_ID);
 		assert.ok(extension);
 		const properties = extension.packageJSON.contributes.configuration.properties;
 
 		// The Settings editor shows its Experimental badge for this tag.
-		for (const name of ['openMethod', 'openAtCursorLine', 'openInReadMode']) {
+		for (const name of ['openMethod', 'openAtCursorLine', 'openMode', 'openInFolderWindow']) {
 			assert.deepStrictEqual(properties[`openInDinkus.${name}`].tags, ['experimental'], name);
 		}
 		for (const name of ['showEditorTitleButton', 'saveBeforeOpening']) {
@@ -195,14 +215,16 @@ suite('extension', () => {
 			assert.ok(folder, 'the examples folder should be open in the test instance');
 			const sample = vscode.Uri.joinPath(folder.uri, 'sample.md');
 			const tricky = vscode.Uri.joinPath(folder.uri, "tricky $(name) & 'quotes'.md");
-			const images = vscode.Uri.joinPath(folder.uri, 'image-paths', 'images.md');
-			for (const file of [sample, tricky, images]) {
+			// Not `image-paths/images.md`: the last of these tests opens it as a tab in
+			// its folder's window, and Dinkus leaves a file that is open where it is.
+			const lines = vscode.Uri.joinPath(folder.uri, 'lines.md');
+			for (const file of [sample, tricky, lines]) {
 				await vscode.workspace.fs.stat(file); // Fails here if an example file was moved.
 			}
 
 			// The same arguments the Explorer passes for a three-file selection.
 			const opened = await withSettings({ openMethod: method }, () =>
-				vscode.commands.executeCommand(COMMAND_ID, tricky, [sample, tricky, images]),
+				vscode.commands.executeCommand(COMMAND_ID, tricky, [sample, tricky, lines]),
 			);
 
 			assert.strictEqual(opened, true);
@@ -224,14 +246,13 @@ suite('extension', () => {
 		await letDinkusSettle();
 	});
 
-	// Leaves Dinkus in Read mode: the Edit | Read switch in its title bar goes back.
 	test('opens a real file at the cursor line and in Read mode in Dinkus (url)', async function () {
 		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
 			this.skip();
 		}
 		await showLinesFileAtLine(61);
 
-		const opened = await withSettings({ openMethod: 'url', openInReadMode: true }, () =>
+		const opened = await withSettings({ openMethod: 'url', openMode: 'read' }, () =>
 			vscode.commands.executeCommand(COMMAND_ID),
 		);
 
@@ -239,7 +260,22 @@ suite('extension', () => {
 		await letDinkusSettle();
 	});
 
-	// Last, because a folder window changes where Dinkus opens the files that follow.
+	// Leaves Dinkus in Watch mode: the Edit | Read | Watch switch in its title bar goes back.
+	test('opens a real file at the cursor line and in Watch mode in Dinkus (cli)', async function () {
+		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
+			this.skip();
+		}
+		await showLinesFileAtLine(31);
+
+		const opened = await withSettings({ openMethod: 'cli', openMode: 'watch' }, () =>
+			vscode.commands.executeCommand(COMMAND_ID),
+		);
+
+		assert.strictEqual(opened, true);
+		await letDinkusSettle();
+	});
+
+	// After the files, because a folder window changes where Dinkus opens the files that follow.
 	test('opens a real folder in Dinkus (paths)', async function () {
 		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
 			this.skip();
@@ -249,6 +285,24 @@ suite('extension', () => {
 
 		// The same arguments the Explorer passes for a folder.
 		const opened = await vscode.commands.executeCommand(COMMAND_ID, folder.uri, [folder.uri]);
+
+		assert.strictEqual(opened, true);
+		await letDinkusSettle();
+	});
+
+	// After the folder: Dinkus needs it open to give the file a window of its folder.
+	test("opens a real file as a tab in its folder's window in Dinkus (cli)", async function () {
+		if (process.env.OPEN_IN_DINKUS_E2E !== '1') {
+			this.skip();
+		}
+		const folder = vscode.workspace.workspaceFolders?.[0];
+		assert.ok(folder, 'the examples folder should be open in the test instance');
+		const images = vscode.Uri.joinPath(folder.uri, 'image-paths', 'images.md');
+		await vscode.workspace.fs.stat(images); // Fails here if the example file was moved.
+
+		const opened = await withSettings({ openMethod: 'cli', openInFolderWindow: true }, () =>
+			vscode.commands.executeCommand(COMMAND_ID, images),
+		);
 
 		assert.strictEqual(opened, true);
 	});

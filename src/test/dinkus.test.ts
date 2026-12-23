@@ -11,6 +11,8 @@ import {
 	DINKUS_BUNDLE_ID,
 	DINKUS_CLI,
 	launchDinkus,
+	OPEN_MODES,
+	type OpenMode,
 	type Runner,
 } from '../dinkus';
 
@@ -33,22 +35,55 @@ suite('buildOpenUrl', () => {
 		assert.strictEqual(buildOpenUrl({ path: '/tmp/notes.md' }), 'dinkus://open?path=%2Ftmp%2Fnotes.md');
 	});
 
-	test('adds the line and Read mode when asked for', () => {
+	test('adds the line and the mode when asked for', () => {
 		assert.strictEqual(
 			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }),
 			'dinkus://open?path=%2Ftmp%2Fnotes.md&line=12',
 		);
 		assert.strictEqual(
-			buildOpenUrl({ path: '/tmp/notes.md' }, { readMode: true }),
+			buildOpenUrl({ path: '/tmp/notes.md' }, { mode: 'read' }),
 			'dinkus://open?path=%2Ftmp%2Fnotes.md&read=1',
 		);
 		assert.strictEqual(
-			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { readMode: true }),
+			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { mode: 'read' }),
 			'dinkus://open?path=%2Ftmp%2Fnotes.md&line=12&read=1',
 		);
 		assert.strictEqual(
-			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { readMode: false }),
+			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { mode: 'watch' }),
+			'dinkus://open?path=%2Ftmp%2Fnotes.md&line=12&watch=1',
+		);
+		assert.strictEqual(
+			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { mode: 'unchanged' }),
 			'dinkus://open?path=%2Ftmp%2Fnotes.md&line=12',
+		);
+	});
+
+	test('a mode that is not one of the two adds nothing', () => {
+		for (const mode of ['edit', 'read&tab', '', 'READ']) {
+			assert.strictEqual(
+				buildOpenUrl({ path: '/tmp/notes.md' }, { mode: mode as OpenMode }),
+				'dinkus://open?path=%2Ftmp%2Fnotes.md',
+				`sent something for ${JSON.stringify(mode)}`,
+			);
+		}
+	});
+
+	test('asks for a tab in the window of its folder for a file, and never for a folder', () => {
+		assert.strictEqual(
+			buildOpenUrl({ path: '/tmp/notes.md' }, { tab: true }),
+			'dinkus://open?path=%2Ftmp%2Fnotes.md&tab=1',
+		);
+		assert.strictEqual(
+			buildOpenUrl({ path: '/tmp/notes.md', line: 12 }, { mode: 'watch', tab: true }),
+			'dinkus://open?path=%2Ftmp%2Fnotes.md&line=12&watch=1&tab=1',
+		);
+		assert.strictEqual(
+			buildOpenUrl({ path: '/tmp/notes', folder: true }, { mode: 'read', tab: true }),
+			'dinkus://open?path=%2Ftmp%2Fnotes&read=1',
+		);
+		assert.strictEqual(
+			buildOpenUrl({ path: '/tmp/notes.md' }, { tab: false }),
+			'dinkus://open?path=%2Ftmp%2Fnotes.md',
 		);
 	});
 
@@ -121,16 +156,43 @@ suite('buildCliArgs', () => {
 		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }, { path: '/-w' }]), ['--', '/tmp/a.md', '/-w']);
 	});
 
-	test('passes the line of a single file, and Read mode', () => {
+	test('passes the line of a single file, and the mode', () => {
 		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md', line: 12 }]), ['--line', '12', '--', '/tmp/a.md']);
-		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { readMode: true }), ['--read', '--', '/tmp/a.md']);
-		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md', line: 12 }], { readMode: true }), [
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { mode: 'read' }), ['--read', '--', '/tmp/a.md']);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { mode: 'watch' }), ['--watch', '--', '/tmp/a.md']);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { mode: 'unchanged' }), ['--', '/tmp/a.md']);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md', line: 12 }], { mode: 'read' }), [
 			'--line',
 			'12',
 			'--read',
 			'--',
 			'/tmp/a.md',
 		]);
+	});
+
+	test('a mode that is not one of the two adds no option', () => {
+		for (const mode of ['edit', 'wait', '-w', '']) {
+			assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { mode: mode as OpenMode }), ['--', '/tmp/a.md']);
+		}
+	});
+
+	test('asks for tabs in the folder\'s window when there is a file to open, and not for folders alone', () => {
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md', line: 12 }], { mode: 'watch', tab: true }), [
+			'--line',
+			'12',
+			'--watch',
+			'--tab',
+			'--',
+			'/tmp/a.md',
+		]);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/notes', folder: true }, { path: '/tmp/a.md' }], { tab: true }), [
+			'--tab',
+			'--',
+			'/tmp/notes',
+			'/tmp/a.md',
+		]);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/notes', folder: true }], { tab: true }), ['--', '/tmp/notes']);
+		assert.deepStrictEqual(buildCliArgs([{ path: '/tmp/a.md' }], { tab: false }), ['--', '/tmp/a.md']);
 	});
 
 	test('passes no line when more than one thing is opened: the tool would give it to the first file', () => {
@@ -164,10 +226,27 @@ suite('buildUrlArgs', () => {
 		]);
 	});
 
-	test('asks for Read mode on every URL', () => {
+	test('asks for the mode on every URL', () => {
 		assert.deepStrictEqual(
-			buildUrlArgs([{ path: '/tmp/a.md', line: 7 }, { path: '/tmp/b.md' }], { readMode: true }).slice(2),
+			buildUrlArgs([{ path: '/tmp/a.md', line: 7 }, { path: '/tmp/b.md' }], { mode: 'read' }).slice(2),
 			['dinkus://open?path=%2Ftmp%2Fa.md&line=7&read=1', 'dinkus://open?path=%2Ftmp%2Fb.md&read=1'],
+		);
+		assert.deepStrictEqual(
+			buildUrlArgs([{ path: '/tmp/a.md' }, { path: '/tmp/notes', folder: true }], { mode: 'watch' }).slice(2),
+			['dinkus://open?path=%2Ftmp%2Fa.md&watch=1', 'dinkus://open?path=%2Ftmp%2Fnotes&watch=1'],
+		);
+	});
+
+	test('asks for a tab in the folder\'s window on the URL of every file, and of no folder', () => {
+		assert.deepStrictEqual(
+			buildUrlArgs([{ path: '/tmp/a.md', line: 7 }, { path: '/tmp/notes', folder: true }, { path: '/tmp/b.md' }], {
+				tab: true,
+			}).slice(2),
+			[
+				'dinkus://open?path=%2Ftmp%2Fa.md&line=7&tab=1',
+				'dinkus://open?path=%2Ftmp%2Fnotes',
+				'dinkus://open?path=%2Ftmp%2Fb.md&tab=1',
+			],
 		);
 	});
 
@@ -181,6 +260,12 @@ suite('buildUrlArgs', () => {
 
 	test('rejects an empty list', () => {
 		assert.throws(() => buildUrlArgs([]));
+	});
+});
+
+suite('OPEN_MODES', () => {
+	test('offers no mode, Read mode and Watch mode, and no way back to Edit mode', () => {
+		assert.deepStrictEqual([...OPEN_MODES], ['unchanged', 'read', 'watch']);
 	});
 });
 
@@ -230,7 +315,7 @@ suite('launchDinkus', () => {
 			const targets = [{ path: fileA, line: 5 }, { path: fileB }, { path: notes() }];
 
 			const results = [
-				await launchDinkus(targets, { method: 'paths', readMode: true }, recorder(calls)),
+				await launchDinkus(targets, { method: 'paths', mode: 'read', tab: true }, recorder(calls)),
 				await launchDinkus(targets, {}, recorder(calls)),
 			];
 
@@ -264,12 +349,33 @@ suite('launchDinkus', () => {
 			assert.deepStrictEqual(calls, [{ file: DINKUS_CLI, args: ['--', fileA, fileB, notes()] }]);
 		});
 
-		test('passes the line of a single file, and Read mode', async () => {
+		test('passes the line of a single file, and the mode', async () => {
 			const calls: Call[] = [];
 
-			await launchDinkus([{ path: fileA, line: 5 }], { method: 'cli', readMode: true }, recorder(calls));
+			await launchDinkus([{ path: fileA, line: 5 }], { method: 'cli', mode: 'read' }, recorder(calls));
+			await launchDinkus([{ path: fileA, line: 5 }], { method: 'cli', mode: 'watch' }, recorder(calls));
 
-			assert.deepStrictEqual(calls, [{ file: DINKUS_CLI, args: ['--line', '5', '--read', '--', fileA] }]);
+			assert.deepStrictEqual(calls, [
+				{ file: DINKUS_CLI, args: ['--line', '5', '--read', '--', fileA] },
+				{ file: DINKUS_CLI, args: ['--line', '5', '--watch', '--', fileA] },
+			]);
+		});
+
+		test('asks for tabs in the folder\'s window when a file is opened, and not for a folder alone', async () => {
+			const calls: Call[] = [];
+
+			await launchDinkus([{ path: fileA, line: 5 }], { method: 'cli', tab: true }, recorder(calls));
+			await launchDinkus([{ path: notes() }, { path: fileB }], { method: 'cli', tab: true }, recorder(calls));
+			await launchDinkus([{ path: notes() }], { method: 'cli', tab: true }, recorder(calls));
+
+			assert.deepStrictEqual(
+				calls.map((call) => call.args),
+				[
+					['--line', '5', '--tab', '--', fileA],
+					['--tab', '--', notes(), fileB],
+					['--', notes()],
+				],
+			);
 		});
 
 		test('sends the path with symbolic links resolved', async () => {
@@ -300,7 +406,7 @@ suite('launchDinkus', () => {
 			assert.strictEqual(result.ok, false);
 			assert.strictEqual(result.ok === false && result.reason, 'failed');
 			assert.ok(result.ok === false && result.detail.includes(DINKUS_CLI), 'the path of the tool is missing');
-			assert.ok(result.ok === false && result.detail.includes('1.15'), 'the version it came with is missing');
+			assert.ok(result.ok === false && result.detail.includes('1.18'), 'the version the method needs is missing');
 		});
 
 		test('reports what the tool printed when it fails', async () => {
@@ -339,13 +445,31 @@ suite('launchDinkus', () => {
 			]);
 		});
 
-		test('asks for Read mode when told to', async () => {
+		test('asks for the mode when told to', async () => {
 			const calls: Call[] = [];
 
-			await launchDinkus([{ path: fileA, line: 5 }], { method: 'url', readMode: true }, recorder(calls));
+			await launchDinkus([{ path: fileA, line: 5 }], { method: 'url', mode: 'read' }, recorder(calls));
+			await launchDinkus([{ path: fileA, line: 5 }], { method: 'url', mode: 'watch' }, recorder(calls));
 
-			assert.deepStrictEqual(calls[0].args.slice(2), [buildOpenUrl({ path: fileA, line: 5 }, { readMode: true })]);
+			assert.deepStrictEqual(calls[0].args.slice(2), [buildOpenUrl({ path: fileA, line: 5 }, { mode: 'read' })]);
 			assert.ok(calls[0].args[2].endsWith('&line=5&read=1'));
+			assert.ok(calls[1].args[2].endsWith('&line=5&watch=1'));
+		});
+
+		test('asks for a tab in the folder\'s window for each file, and finds the folders itself', async () => {
+			const calls: Call[] = [];
+
+			await launchDinkus(
+				[{ path: fileA, line: 5 }, { path: notes() }, { path: link() }],
+				{ method: 'url', tab: true },
+				recorder(calls),
+			);
+
+			assert.deepStrictEqual(calls[0].args.slice(2), [
+				`${buildOpenUrl({ path: fileA, line: 5 })}&tab=1`,
+				buildOpenUrl({ path: notes() }),
+				`${buildOpenUrl({ path: fileA })}&tab=1`,
+			]);
 		});
 
 		test('sends the path with symbolic links resolved', async () => {
